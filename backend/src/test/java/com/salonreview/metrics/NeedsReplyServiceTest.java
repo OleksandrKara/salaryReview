@@ -160,8 +160,7 @@ class NeedsReplyServiceTest {
         for (String[] ev : new String[][]{{"CALL", null}, {"ATTEMPT", null}, {"REACHED_OUT", null}, {"STATUS", "LOST"}, {"STATUS", "SPAM"}}) {
             jdbc.update("DELETE FROM lead_events");
             jdbc.update("DELETE FROM lead_intake");
-            jdbc.update("DELETE FROM winback_email_send"); // other test classes may leave rows referencing sms_message
-            jdbc.update("DELETE FROM sms_message");
+            jdbc.execute("TRUNCATE TABLE sms_message CASCADE"); // other test classes leave rows referencing it
             long lead = lead("CONTACTED", "2026-11-10T10:00:00Z");
             in("2026-11-11T18:00:00Z", "Is the price still $80?");
             assertThat(service.queue(b).count()).as("before " + ev[0]).isEqualTo(1);
@@ -315,16 +314,14 @@ class NeedsReplyServiceTest {
         escalation.process(b);
         verify(telegram, never()).sendHtmlAlert(anyLong(), any(), any(), any());
 
-        jdbc.update("DELETE FROM winback_email_send"); // other test classes may leave rows referencing sms_message
-        jdbc.update("DELETE FROM sms_message");
+        jdbc.execute("TRUNCATE TABLE sms_message CASCADE"); // other test classes leave rows referencing it
         in("2026-11-11T19:40:00Z", "Can I book?");
         escalation.process(b);
         escalation.process(b);
         verify(telegram, times(1)).sendHtmlAlert(eq(b), contains("···1111"), any(), any());
         verify(telegram, never()).sendOwnerHtmlAlert(anyLong(), any());
 
-        jdbc.update("DELETE FROM winback_email_send"); // other test classes may leave rows referencing sms_message
-        jdbc.update("DELETE FROM sms_message");
+        jdbc.execute("TRUNCATE TABLE sms_message CASCADE"); // other test classes leave rows referencing it
         in("2026-11-11T19:20:00Z", "Can I book?");
         escalation.process(b);
         escalation.process(b);
@@ -345,8 +342,7 @@ class NeedsReplyServiceTest {
         jdbc.update("DELETE FROM manager_time_entry");
         shift("2026-11-11T16:00:00Z", null);
         jdbc.update("UPDATE needs_reply_escalation_start SET started_at = '2026-11-11T19:55:00Z'");
-        jdbc.update("DELETE FROM winback_email_send"); // other test classes may leave rows referencing sms_message
-        jdbc.update("DELETE FROM sms_message");
+        jdbc.execute("TRUNCATE TABLE sms_message CASCADE"); // other test classes leave rows referencing it
         in("2026-11-11T19:00:00Z", "Can I book?");
         escalation.process(b);
         verify(telegram, never()).sendHtmlAlert(anyLong(), any(), any(), any());
