@@ -307,7 +307,14 @@ public class AdLeadsService {
                 + " AND COALESCE(x.attribution->>'utm_campaign', '') <> '' ORDER BY x.created_at LIMIT 1), "
                 + "(SELECT s.utm_campaign FROM marketing.submissions s WHERE s.business_id = l.business_id AND COALESCE(s.utm_campaign, '') <> '' "
                 + "AND (s.customer_phone = l.phone_number OR (COALESCE(l.email, '') <> '' AND lower(s.customer_email) = lower(l.email))) "
-                + "ORDER BY s.occurred_at LIMIT 1)) AS campaign, "
+                + "ORDER BY s.occurred_at LIMIT 1), "
+                // A click Google sent to another page (PMax URL expansion) carries no UTM, only gad_campaignid: take the campaign
+                // text other leads of the same gad_campaignid arrived with.
+                + "(SELECT y.attribution->>'utm_campaign' FROM lead_intake y WHERE y.business_id = l.business_id "
+                + "AND COALESCE(y.attribution->>'utm_campaign', '') <> '' "
+                + "AND substring(l.attribution->>'landing_url' from 'gad_campaignid=([0-9]+)') IS NOT NULL "
+                + "AND substring(y.attribution->>'landing_url' from 'gad_campaignid=([0-9]+)') = substring(l.attribution->>'landing_url' from 'gad_campaignid=([0-9]+)') "
+                + "ORDER BY y.created_at DESC LIMIT 1)) AS campaign, "
                 + "COALESCE(NULLIF(l.attribution->>'utm_term', ''), (regexp_match(l.attribution->>'landing_url', '[?&]utm_term=([^&]+)'))[1], "
                 + "(SELECT v.utm_term FROM marketing.visits v WHERE v.business_id = l.business_id AND v.visitor_id = l.visitor_id "
                 + "AND COALESCE(v.utm_term, '') <> '' ORDER BY v.occurred_at LIMIT 1), "
