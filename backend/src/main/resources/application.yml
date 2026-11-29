@@ -1,4 +1,6 @@
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
   application:
     name: salonreview
 
@@ -197,6 +199,8 @@ rag:
 
 server:
   port: 8080
+  # On SIGTERM finish requests already in flight before exiting (rolling deploy).
+  shutdown: graceful
   forward-headers-strategy: framework
   error:
     # Without this, ResponseStatusException's reason (e.g. "Username already taken", "Can't

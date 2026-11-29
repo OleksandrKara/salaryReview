@@ -271,13 +271,7 @@ public class SmsMessageLogService {
         return new ArrayList<>(byPhone.values());
     }
 
-    /** One row per distinct phone number, most-recent-message-first — backs the manager
-     * conversation view's contact list (design.md D8). */
-    public java.util.List<SmsMessageRepository.ConversationSummaryProjection> conversations(Long businessId) {
-        return repository.conversationSummaries(businessId);
-    }
-
-    /** Cursor-paginated form of {@link #conversations} — see
+    /** Cursor-paginated conversation list for the manager view — see
      * {@link SmsMessageRepository#conversationSummariesPage} for why cursor, not offset. */
     public java.util.List<SmsMessageRepository.ConversationSummaryProjection> conversationsPage(
             Long businessId, Instant cursor, int limit) {
@@ -291,7 +285,7 @@ public class SmsMessageLogService {
         return repository.conversationSummariesPage(businessId, cursor, limit, unreadOnly);
     }
 
-    /** Single-conversation form of {@link #conversations}, for one phone number. */
+    /** Single-conversation form of {@link #conversationsPage}, for one phone number. */
     public Optional<SmsMessageRepository.ConversationSummaryProjection> conversationSummary(
             Long businessId, String phoneNumber) {
         return repository.conversationSummaryForPhone(businessId, PhoneNumbers.normalize(phoneNumber));

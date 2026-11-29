@@ -158,6 +158,7 @@ public class SmsActivityController {
 
     private static final int DEFAULT_CONVERSATIONS_PAGE_SIZE = 10;
     private static final int MAX_CONVERSATIONS_PAGE_SIZE = 50;
+    private static final int MAX_UNREAD_CONVERSATIONS = 200;
 
     @GetMapping
     public List<SmsMessageDto> search(@RequestParam(required = false) String phoneNumber,
@@ -202,13 +203,14 @@ public class SmsActivityController {
         service.markRead(currentBusinessContext.id(), id);
     }
 
-    /** One row per distinct phone number, most-recent-message-first — the manager conversation
-     * view's contact list (design.md D8). Names are batch-resolved once for every row on the
-     * page rather than per-row, via MarketingContactsService#resolveDisplayNames — see that
-     * method's own docs for the phone -> name resolution ladder. */
+    /** Conversations with unread messages, most recent first: what the header's
+     * MessagesNotifierIcon polls every 25s to sum the badge and raise notifications. It used to
+     * return every conversation ever, which on a cold name cache meant hundreds of Square lookups,
+     * 30-80s requests and gateway timeouts for the whole app. The full list is
+     * {@link #conversationsPaged}. */
     @GetMapping("/conversations")
     public List<ConversationDto> conversations() {
-        return enrich(service.conversations(currentBusinessContext.id()));
+        return enrich(service.conversationsPage(currentBusinessContext.id(), null, MAX_UNREAD_CONVERSATIONS, true));
     }
 
     /** Every email this business has ever sent through {@link WinbackEmailSend} — both the SMS
@@ -228,9 +230,8 @@ public class SmsActivityController {
 
     /** Cursor-paginated form of {@link #conversations()} — the manager conversation view's initial
      * page load and "load more" on scroll, kept small (default 10) so opening the page doesn't pay
-     * for every conversation the salon has ever had. The unbounded {@link #conversations()} above
-     * is left as-is for {@code MessagesNotifierIcon}'s unread-badge polling, which genuinely needs
-     * every conversation to sum a total unread count — only this new endpoint is size-limited. */
+     * for every conversation the salon has ever had. The {@link #conversations()} above
+     * returns only unread conversations, for {@code MessagesNotifierIcon}. */
     @GetMapping("/conversations/paged")
     public ConversationPageDto conversationsPaged(@RequestParam(required = false) Instant cursor,
                                                     @RequestParam(defaultValue = "" + DEFAULT_CONVERSATIONS_PAGE_SIZE) int limit,

@@ -125,7 +125,7 @@ class SmsActivityControllerTest {
     @Test
     @DisplayName("GET /conversations maps each projection row to a ConversationDto")
     void conversationsMapsProjections() throws Exception {
-        when(service.conversations(BUSINESS_ID)).thenReturn(List.of(
+        when(service.conversationsPage(BUSINESS_ID, null, 200, true)).thenReturn(List.of(
                 new FakeConversationSummary(PHONE, Instant.now(), "hi", "INBOUND", 2L)));
         when(contactsService.resolveDisplayNames(List.of(PHONE)))
                 .thenReturn(Map.of(PHONE, new MarketingContactsService.ContactNameInfo(
@@ -153,7 +153,7 @@ class SmsActivityControllerTest {
     @Test
     @DisplayName("GET /conversations marks a row blocked when its phone number is in the blocked-number table")
     void conversationsMarksBlockedNumbers() throws Exception {
-        when(service.conversations(BUSINESS_ID)).thenReturn(List.of(
+        when(service.conversationsPage(BUSINESS_ID, null, 200, true)).thenReturn(List.of(
                 new FakeConversationSummary(PHONE, Instant.now(), "hi", "INBOUND", 0L)));
         when(contactsService.resolveDisplayNames(List.of(PHONE))).thenReturn(Map.of());
         when(blockedNumberRepository.findByPhoneNumberIn(List.of(PHONE)))
@@ -168,7 +168,7 @@ class SmsActivityControllerTest {
     @Test
     @DisplayName("GET /conversations marks a row optedOut (and blocked) when the block was source STOP_REQUEST")
     void conversationsMarksOptedOutForStopRequestSource() throws Exception {
-        when(service.conversations(BUSINESS_ID)).thenReturn(List.of(
+        when(service.conversationsPage(BUSINESS_ID, null, 200, true)).thenReturn(List.of(
                 new FakeConversationSummary(PHONE, Instant.now(), "STOP", "INBOUND", 0L)));
         when(contactsService.resolveDisplayNames(List.of(PHONE))).thenReturn(Map.of());
         when(blockedNumberRepository.findByPhoneNumberIn(List.of(PHONE))).thenReturn(List.of(
@@ -183,7 +183,7 @@ class SmsActivityControllerTest {
     @Test
     @DisplayName("GET /conversations marks a row's clicked-link flags from the batch lookups, independently")
     void conversationsMarksClickedLinkTargets() throws Exception {
-        when(service.conversations(BUSINESS_ID)).thenReturn(List.of(
+        when(service.conversationsPage(BUSINESS_ID, null, 200, true)).thenReturn(List.of(
                 new FakeConversationSummary(PHONE, Instant.now(), "hi", "INBOUND", 0L)));
         when(contactsService.resolveDisplayNames(List.of(PHONE))).thenReturn(Map.of());
         when(service.phoneNumbersWithClickedLinkTarget(BUSINESS_ID, List.of(PHONE), "GOOGLE_REVIEW"))
@@ -203,7 +203,7 @@ class SmsActivityControllerTest {
     @Test
     @DisplayName("GET /conversations marks a row flagged-as-spam when the batch lookup finds it")
     void conversationsMarksFlaggedAsSpam() throws Exception {
-        when(service.conversations(BUSINESS_ID)).thenReturn(List.of(
+        when(service.conversationsPage(BUSINESS_ID, null, 200, true)).thenReturn(List.of(
                 new FakeConversationSummary(PHONE, Instant.now(), "hi", "INBOUND", 0L)));
         when(contactsService.resolveDisplayNames(List.of(PHONE))).thenReturn(Map.of());
         when(service.phoneNumbersFlaggedAsSpam(BUSINESS_ID, List.of(PHONE))).thenReturn(java.util.Set.of(PHONE));
