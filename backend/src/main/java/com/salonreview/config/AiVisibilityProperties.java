@@ -22,7 +22,7 @@ public class AiVisibilityProperties {
     private String dataforseoPassword = "";
     private String dataforseoBaseUrl = "https://api.dataforseo.com/v3/";
 
-    private String geminiModel = "gemini-3.5-flash";
+    private String geminiModel = "gemini-3.6-flash";
     private String perplexityModel = "sonar";
     private String claudeModel = "claude-haiku-4-5";
 
