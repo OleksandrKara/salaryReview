@@ -128,6 +128,8 @@ jobs:
             # on the rare deploy where nothing actually changed.
             sudo docker compose up -d --no-deps --force-recreate backend-blue
             wait_healthy salonreview-backend-blue
+            # Let nginx (fail_timeout=3s) take the fresh replica back before the other one goes down.
+            sleep 5
 
             sudo docker compose up -d --no-deps --force-recreate backend-green
             wait_healthy salonreview-backend-green
@@ -149,6 +151,7 @@ jobs:
 
             sudo docker compose up -d --no-deps --force-recreate frontend-blue
             wait_healthy salonreview-frontend-blue
+            sleep 5
 
             sudo docker compose up -d --no-deps --force-recreate frontend-green
             wait_healthy salonreview-frontend-green

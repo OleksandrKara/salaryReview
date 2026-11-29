@@ -148,6 +148,8 @@ services:
     image: salaryreview-backend:latest
     container_name: salonreview-backend-blue
     restart: unless-stopped
+    # Longer than spring.lifecycle.timeout-per-shutdown-phase, so Docker never kills a draining replica.
+    stop_grace_period: 40s
     logging: *default-logging
     ports:
       # Loopback only — never reachable from the public internet. Useful for host-side debugging
@@ -165,6 +167,7 @@ services:
     image: salaryreview-backend:latest
     container_name: salonreview-backend-green
     restart: unless-stopped
+    stop_grace_period: 40s
     logging: *default-logging
     ports:
       - "127.0.0.1:8090:8080"

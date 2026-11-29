@@ -1,5 +1,7 @@
 package com.salonreview.sms;
 
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -46,6 +48,21 @@ public class SmsEventBroadcaster {
         emitter.onTimeout(() -> emitters.remove(emitter));
         emitter.onError(e -> emitters.remove(emitter));
         return emitter;
+    }
+
+    /** Ends every open stream as soon as shutdown starts. An open SSE request counts as in flight,
+     * so graceful shutdown would otherwise wait its whole timeout on every deploy; the browser's
+     * EventSource reconnects to the other replica by itself. */
+    @EventListener(ContextClosedEvent.class)
+    public void closeAll() {
+        for (SseEmitter emitter : emitters) {
+            try {
+                emitter.complete();
+            } catch (IllegalStateException e) {
+                // already finished
+            }
+        }
+        emitters.clear();
     }
 
     /** Tells every connected manager/owner tab that this phone number's conversation changed — a

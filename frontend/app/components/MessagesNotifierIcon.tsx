@@ -9,6 +9,8 @@ import { playNotificationSound, primeAudio } from '../lib/notificationSound';
 import { onSmsUnreadCountChanged } from '../lib/smsUnreadEvent';
 
 const POLL_INTERVAL_MS = 25_000;
+/** Older than this is not "a new text": e.g. a thread someone just marked unread again. */
+const NEW_MESSAGE_WINDOW_MS = 10 * 60_000;
 
 function formatPhone(phone: string): string {
   const digits = phone.replace(/\D/g, '');
@@ -23,7 +25,7 @@ function formatPhone(phone: string): string {
 
 /**
  * Live-updating "Messages" icon + unread badge, pinned next to the burger menu (see AdminMenu) so
- * a new customer text is visible without opening the dropdown. Polls the conversations list
+ * a new customer text is visible without opening the dropdown. Polls the unread conversations
  * (rather than just the plain unread-count endpoint) so it can also fire a browser Notification
  * with the actual sender + preview, not just a number.
  *
@@ -107,6 +109,7 @@ export default function MessagesNotifierIcon({ initialUnreadCount }: { initialUn
           if (c.lastMessageDirection !== 'INBOUND') continue;
           const lastSeenAt = previouslySeen.get(c.phoneNumber);
           if (lastSeenAt !== undefined && c.lastMessageAt <= lastSeenAt) continue;
+          if (Date.now() - Date.parse(c.lastMessageAt) > NEW_MESSAGE_WINDOW_MS) continue;
           sawNewInbound = true;
           if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
             const notification = new Notification(`New text from ${formatPhone(c.phoneNumber)}`, {
@@ -124,7 +127,8 @@ export default function MessagesNotifierIcon({ initialUnreadCount }: { initialUn
         if (sawNewInbound) playNotificationSound();
       }
 
-      const nextSeen = new Map<string, string>();
+      // Kept across polls: a thread leaves the unread list once read and must not notify again.
+      const nextSeen = new Map<string, string>(previouslySeen ?? []);
       for (const c of conversations) nextSeen.set(c.phoneNumber, c.lastMessageAt);
       seenRef.current = nextSeen;
     }
