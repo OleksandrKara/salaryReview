@@ -15,7 +15,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SignNowClientTest {
 
-    private final List<SignNowClient.Request> sent = new ArrayList<>();
+    private final List<SignNowClient.Request> sent = java.util.Collections.synchronizedList(new ArrayList<>());
 
     private SignNowClient client(Function<SignNowClient.Request, SignNowClient.Response> answer) {
         return new SignNowClient(request -> {
@@ -111,7 +111,7 @@ class SignNowClientTest {
 
         List<SignNowClient.Template> templates = client.templates(SignNowEnvironment.SANDBOX, "acc");
 
-        assertThat(templates).extracting(SignNowClient.Template::name).containsExactly("Agreement", "Waiver", "Pack");
+        assertThat(templates).extracting(SignNowClient.Template::name).containsExactly("Agreement", "Pack", "Waiver");
         assertThat(sent).noneMatch(r -> r.url().contains("/folder/bin"));
         assertThat(sent).allMatch(r -> r.headers().get("Authorization").equals("Bearer acc"));
     }

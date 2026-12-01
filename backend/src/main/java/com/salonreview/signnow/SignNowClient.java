@@ -32,6 +32,7 @@ public class SignNowClient {
     private static final int GROUP_PAGE = 50;
     private static final int MAX_PAGES = 20;
     private static final int MAX_FOLDERS = 50;
+    private static final Duration LISTING_BUDGET = Duration.ofSeconds(20);
 
     /** One HTTP call; replaceable in tests. */
     interface Transport {
@@ -124,9 +125,9 @@ public class SignNowClient {
     }
 
     /** Document templates from the root folder and its top-level folders (trash excluded), plus
-     * template groups. */
+     * template groups. Folders are read in parallel and the whole listing has a time budget, so a
+     * large account cannot make the settings page wait: whatever arrived in time is returned. */
     public List<Template> templates(SignNowEnvironment env, String accessToken) {
-        Map<String, Template> found = new LinkedHashMap<>();
         JsonNode root = get(env, "/user/folder", accessToken);
         List<String> folderIds = new ArrayList<>();
         if (text(root, "id") != null) folderIds.add(text(root, "id"));
@@ -136,11 +137,34 @@ public class SignNowClient {
                 folderIds.add(text(folder, "id"));
             }
         }
-        for (String folderId : folderIds.subList(0, Math.min(folderIds.size(), MAX_FOLDERS))) {
-            folderTemplates(env, accessToken, folderId, found);
+        Map<String, Template> found = new java.util.concurrent.ConcurrentHashMap<>();
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        try {
+            List<java.util.concurrent.Future<?>> tasks = new ArrayList<>();
+            for (String folderId : folderIds.subList(0, Math.min(folderIds.size(), MAX_FOLDERS))) {
+                tasks.add(pool.submit(() -> folderTemplates(env, accessToken, folderId, found)));
+            }
+            tasks.add(pool.submit(() -> templateGroups(env, accessToken, found)));
+            long deadline = System.nanoTime() + LISTING_BUDGET.toNanos();
+            for (java.util.concurrent.Future<?> task : tasks) {
+                long left = deadline - System.nanoTime();
+                if (left <= 0) break;
+                try {
+                    task.get(left, java.util.concurrent.TimeUnit.NANOSECONDS);
+                } catch (java.util.concurrent.TimeoutException e) {
+                    break;
+                } catch (java.util.concurrent.ExecutionException e) {
+                    // one folder that fails must not hide the others
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        } finally {
+            pool.shutdownNow();
         }
-        templateGroups(env, accessToken, found);
-        return List.copyOf(found.values());
+        return found.values().stream().sorted(java.util.Comparator.comparing(Template::name,
+                String.CASE_INSENSITIVE_ORDER)).toList();
     }
 
     private void folderTemplates(SignNowEnvironment env, String accessToken, String folderId,
@@ -176,8 +200,7 @@ public class SignNowClient {
                         accessToken);
             } catch (SignNowException e) {
                 // Template groups are not available on every plan.
-                if (e.status() == 403 || e.status() == 404) return;
-                throw e;
+                return; // not available on every plan, and never worth failing the whole check
             }
             JsonNode groups = body.path("document_group_templates");
             for (JsonNode group : groups) {
