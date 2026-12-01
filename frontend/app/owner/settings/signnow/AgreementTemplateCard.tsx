@@ -10,11 +10,11 @@ const SECONDARY = 'inline-flex items-center justify-center gap-2 rounded border 
 
 export default function AgreementTemplateCard({ initial }: { initial: SignNowAgreementSettings }) {
   const [state, setState] = useState(initial);
-  const [busy, setBusy] = useState<'template' | 'trial' | 'delete' | null>(null);
+  const [busy, setBusy] = useState<'template' | 'trial' | 'check' | 'delete' | null>(null);
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
 
-  async function run(kind: 'template' | 'trial' | 'delete', call: () => Promise<SignNowAgreementSettings>, message: string) {
+  async function run(kind: 'template' | 'trial' | 'check' | 'delete', call: () => Promise<SignNowAgreementSettings>, message: string) {
     setBusy(kind);
     setError('');
     setDone('');
@@ -62,6 +62,12 @@ export default function AgreementTemplateCard({ initial }: { initial: SignNowAgr
             <button type="button" className={SECONDARY} disabled={busy !== null || !state.templateCurrent}
               onClick={() => run('trial', api.createSignNowTrial, 'Test agreement created.')}>
               {busy === 'trial' && <Spinner className="h-4 w-4" />}Create test agreement
+            </button>
+          )}
+          {trial?.documentId && (
+            <button type="button" className={SECONDARY} disabled={busy !== null}
+              onClick={() => run('check', api.checkSignNowTrial, 'Test agreement checked.')}>
+              {busy === 'check' && <Spinner className="h-4 w-4" />}Check again
             </button>
           )}
           {trial && (

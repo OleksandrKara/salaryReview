@@ -298,6 +298,8 @@ export const api = {
   createSignNowTemplate: () =>
     proxyJson<SignNowAgreementSettings>(`/api/owner/settings/signnow/agreement/template`, 'POST', {}),
   createSignNowTrial: () => proxyJson<SignNowAgreementSettings>(`/api/owner/settings/signnow/agreement/trial`, 'POST', {}),
+  checkSignNowTrial: () =>
+    proxyJson<SignNowAgreementSettings>(`/api/owner/settings/signnow/agreement/trial/check`, 'POST', {}),
   deleteSignNowTrial: () => proxyDeleteJson<SignNowAgreementSettings>(`/api/owner/settings/signnow/agreement/trial`),
 
   // Site tracking config (owner): Microsoft Clarity project id per public site.

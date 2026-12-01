@@ -62,6 +62,12 @@ public class SignNowAgreementSettingsController {
         return get();
     }
 
+    @PostMapping("/trial/check")
+    public AgreementSettings checkTrial() {
+        trials.check(business.id());
+        return get();
+    }
+
     @DeleteMapping("/trial")
     public AgreementSettings deleteTrial() {
         trials.cleanUp(business.id());

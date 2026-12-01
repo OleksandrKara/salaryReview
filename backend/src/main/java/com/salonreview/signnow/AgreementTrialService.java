@@ -2,6 +2,9 @@ package com.salonreview.signnow;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.salonreview.config.SeoCredentialCipher;
+import com.salonreview.domain.SignNowConnection;
+import com.salonreview.repo.SignNowConnectionRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -28,14 +31,19 @@ public class AgreementTrialService {
     private final AgreementDocuments documents;
     private final AgreementService agreements;
     private final SignNowClient client;
+    private final SeoCredentialCipher cipher;
+    private final SignNowConnectionRepository connections;
     private final ObjectMapper json = new ObjectMapper();
 
     public AgreementTrialService(JdbcTemplate jdbc, AgreementDocuments documents, AgreementService agreements,
-                                 SignNowClient client) {
+                                 SignNowClient client, SeoCredentialCipher cipher,
+                                 SignNowConnectionRepository connections) {
         this.jdbc = jdbc;
         this.documents = documents;
         this.agreements = agreements;
         this.client = client;
+        this.cipher = cipher;
+        this.connections = connections;
     }
 
     public Trial get(long businessId) {
@@ -70,29 +78,71 @@ public class AgreementTrialService {
             jdbc.update("UPDATE signnow_trial SET document_id = NULL WHERE business_id = ?", businessId);
             throw e;
         }
-        String subscriptions = documents.subscribe(s, created.documentId(), "trial-" + businessId,
-                "trial-" + java.util.UUID.randomUUID());
+        String token = "trial-" + businessId + "-" + java.util.UUID.randomUUID().toString().replace("-", "");
+        String secret = java.util.UUID.randomUUID().toString();
+        jdbc.update("UPDATE signnow_trial SET signing_link = ?, webhook_token = ?, webhook_secret_encrypted = ? "
+                + "WHERE business_id = ?", created.link(), token, cipher.encrypt(secret), businessId);
+        String subscriptions = documents.subscribe(s, created.documentId(), token, secret);
+        jdbc.update("UPDATE signnow_trial SET subscription_ids = ? WHERE business_id = ?", subscriptions, businessId);
+        read(s, businessId, created.documentId(), subscriptions);
+        return get(businessId);
+    }
+
+    /** Reads the test document again, e.g. after its link was opened. */
+    public Trial check(long businessId) {
+        Trial trial = get(businessId);
+        if (trial == null || trial.documentId() == null) {
+            throw new AgreementException(HttpStatus.NOT_FOUND, "NOT_FOUND", "There is no test agreement");
+        }
+        read(documents.session(businessId), businessId, trial.documentId(), jdbc.queryForObject(
+                "SELECT subscription_ids FROM signnow_trial WHERE business_id = ?", String.class, businessId));
+        return get(businessId);
+    }
+
+    /** A webhook delivery for the test document: records whether its signature verified. */
+    public boolean webhook(String token, byte[] body, String signature) {
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT business_id, webhook_secret_encrypted "
+                + "FROM signnow_trial WHERE webhook_token = ?", token);
+        if (rows.isEmpty()) return false;
+        boolean verified = signature != null && SignNowWebhookSignature.matches(
+                cipher.decrypt((String) rows.get(0).get("webhook_secret_encrypted")), body, signature);
+        String event;
+        try {
+            event = json.readTree(body).path("meta").path("event").asText("");
+        } catch (java.io.IOException e) {
+            event = "";
+        }
+        event = event.matches("[a-z._]{1,40}") ? event : "unknown";
+        jdbc.update("UPDATE signnow_trial SET webhook_events = right(concat_ws(', ', webhook_events, ?::text), 600) "
+                + "WHERE business_id = ?", event + (verified ? " (signature ok)" : " (bad signature)"),
+                rows.get(0).get("business_id"));
+        return verified;
+    }
+
+    private void read(SignNowConnectionService.Session s, long businessId, String documentId, String subscriptions) {
         Map<String, Object> report = new LinkedHashMap<>();
         report.put("fieldsFilledAndLocked", true);
         report.put("webhookSubscriptions", subscriptions == null ? 0 : subscriptions.split(",").length);
         byte[] pdf = null;
         try {
-            JsonNode document = client.document(s.environment(), s.accessToken(), created.documentId());
-            JsonNode history = client.history(s.environment(), s.accessToken(), created.documentId());
-            report.put("status", AgreementStatusReader.read(document, history, null).status().equals("SIGNED")
-                    ? "SIGNED" : "NOT_SIGNED");
+            JsonNode document = client.document(s.environment(), s.accessToken(), documentId);
+            JsonNode history = client.history(s.environment(), s.accessToken(), documentId);
+            String owner = connections.findById(businessId).map(SignNowConnection::getAccountEmail).orElse(null);
+            report.put("status", AgreementStatusReader.read(document, history, owner).status());
             List<String> events = new ArrayList<>();
-            history.forEach(e -> events.add(e.path("event").asText()));
+            history.forEach(e -> events.add(e.path("event").asText()
+                    + (owner != null && owner.equalsIgnoreCase(e.path("email").asText()) ? "" : " (not owner)")));
             report.put("historyEvents", events);
-            pdf = client.downloadSigned(s.environment(), s.accessToken(), created.documentId());
+            pdf = client.downloadSigned(s.environment(), s.accessToken(), documentId);
             report.put("pdfBytes", pdf.length);
         } catch (SignNowException e) {
             report.put("readError", e.getMessage());
         }
-        jdbc.update("UPDATE signnow_trial SET signing_link = ?, subscription_ids = ?, report = ?, pdf = ?, "
-                + "updated_at = now() WHERE business_id = ?", created.link(), subscriptions, write(report), pdf,
-                businessId);
-        return get(businessId);
+        String events = jdbc.queryForObject("SELECT webhook_events FROM signnow_trial WHERE business_id = ?",
+                String.class, businessId);
+        if (events != null) report.put("webhookDeliveries", events);
+        jdbc.update("UPDATE signnow_trial SET report = ?, pdf = ?, updated_at = now() WHERE business_id = ?",
+                write(report), pdf, businessId);
     }
 
     public void cleanUp(long businessId) {
@@ -117,6 +167,8 @@ public class AgreementTrialService {
             try {
                 if ("CLEANUP".equals(command)) {
                     cleanUp(businessId);
+                } else if ("CHECK".equals(command)) {
+                    check(businessId);
                 } else {
                     if (!templateReady(businessId)) documents.createTemplate(businessId);
                     create(businessId);
@@ -141,7 +193,7 @@ public class AgreementTrialService {
     private void save(long businessId, String documentId) {
         jdbc.update("INSERT INTO signnow_trial (business_id, document_id) VALUES (?, ?) "
                 + "ON CONFLICT (business_id) DO UPDATE SET document_id = excluded.document_id, signing_link = NULL, "
-                + "report = NULL, pdf = NULL, updated_at = now()", businessId, documentId);
+                + "report = NULL, pdf = NULL, webhook_events = NULL, updated_at = now()", businessId, documentId);
     }
 
     private String write(Object value) {

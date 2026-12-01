@@ -38,7 +38,7 @@ import java.util.regex.Pattern;
 public class AgreementPdf {
 
     /** Bump when the drawing code moves a field. */
-    private static final int LAYOUT = 1;
+    private static final int LAYOUT = 2;
     static final String ROLE = "Student";
     /** SignNow's MM/DD/YYYY text validator. */
     static final String DATE_VALIDATOR = "13435fa6c2a17f83177fcbb5c4a9376ce85befeb";
@@ -58,6 +58,9 @@ public class AgreementPdf {
     private static final float LEADING = 14.5f;
     private static final float INDENT = 24;
     private static final int FIELD_H = 13;
+    /** SignNow writes a value at the top of its box: this far below the baseline the box has to
+     * end for the value to sit on the line of the surrounding text (measured on a live document). */
+    private static final int FIELD_DROP = 6;
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{\\{([a-z_]+)}}");
 
     /** One SignNow field. {@code x}/{@code y} are points from the top left corner of the page. */
@@ -226,10 +229,12 @@ public class AgreementPdf {
             y -= 34;
             float x = MARGIN;
             x = label(x, "Student signature:");
-            studentField(SIGNATURE, "signature", x, 220, 30);
+            underline(x, y - 3, 220);
+            field(SIGNATURE, "signature", x, Math.round(PAGE_H - (y - 3) - 30), 220, 30);
             x += 220 + 24;
             x = label(x, "Date:");
-            studentField(SIGNED_DATE, "text", x, 100, 16);
+            underline(x, y - 3, 100);
+            valueField(SIGNED_DATE, x, 100);
             y -= 28;
         }
 
@@ -238,10 +243,12 @@ public class AgreementPdf {
             return x + bold.getStringWidth(label) / 1000 * BODY + 8;
         }
 
-        private void studentField(String name, String type, float x, int width, int height) throws IOException {
-            underline(x, y - 3, width);
-            fields.add(new Field(name, type, doc.getNumberOfPages() - 1, Math.round(x),
-                    Math.round(PAGE_H - (y - 3) - height), width, height));
+        private void valueField(String name, float x, int width) {
+            field(name, "text", x, Math.round(PAGE_H - y - FIELD_H + FIELD_DROP), width, FIELD_H);
+        }
+
+        private void field(String name, String type, float x, int top, int width, int height) {
+            fields.add(new Field(name, type, doc.getNumberOfPages() - 1, Math.round(x), top, width, height));
         }
 
         private List<Token> tokens(String line) {
@@ -315,9 +322,7 @@ public class AgreementPdf {
                     if (token.field() == null) {
                         text(token.font(), BODY, x, y, token.word());
                     } else {
-                        underline(x, y - 3, width(token));
-                        fields.add(new Field(token.field(), "text", doc.getNumberOfPages() - 1, Math.round(x),
-                                Math.round(PAGE_H - y - FIELD_H + 3), (int) width(token), FIELD_H));
+                        valueField(token.field(), x, (int) width(token));
                     }
                     x += width(token);
                 }

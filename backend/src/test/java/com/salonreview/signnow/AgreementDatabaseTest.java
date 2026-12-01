@@ -63,7 +63,7 @@ class AgreementDatabaseTest {
                 "https://example.test/");
         SignNowInviteUsageService usage = new SignNowInviteUsageService(jdbc, transactionManager, clock);
         service = new AgreementService(jdbc, documents, client, usage, connections, cipher, clock);
-        trials = new AgreementTrialService(jdbc, documents, service, client);
+        trials = new AgreementTrialService(jdbc, documents, service, client, cipher, connections);
         connections.save(SignNowConnection.builder().businessId(b).clientId("id")
                 .clientSecretEncrypted(cipher.encrypt("secret")).refreshTokenEncrypted(cipher.encrypt("refresh-0"))
                 .accountEmail("owner@example.com").build());
@@ -356,12 +356,26 @@ class AgreementDatabaseTest {
         AgreementTrialService.Trial trial = trials.get(b);
         assertThat(trial.command()).isNull();
         assertThat(trial.signingLink()).startsWith("https://signnow.test/s/");
-        assertThat(trial.report()).contains("\"fieldsFilledAndLocked\":true", "\"webhookSubscriptions\":2", "NOT_SIGNED");
+        assertThat(trial.report()).contains("\"fieldsFilledAndLocked\":true", "\"webhookSubscriptions\":2", "\"status\":\"SENT\"");
         assertThat(trial.hasPdf()).isTrue();
         assertThat(invites()).isZero();
         assertThat(count("SELECT count(*) FROM agreements WHERE true")).isZero();
         assertThat(events()).isEmpty();
         assertThatThrownBy(() -> trials.create(b)).satisfies(e -> assertThat(code(e)).isEqualTo("TRIAL_EXISTS"));
+
+        var row = jdbc.queryForMap("SELECT webhook_token, webhook_secret_encrypted FROM signnow_trial WHERE business_id = ?", b);
+        String token = (String) row.get("webhook_token");
+        byte[] body = "{\"meta\":{\"event\":\"document.open\"}}".getBytes(StandardCharsets.UTF_8);
+        assertThat(signNow.subscriptions).allSatisfy(s -> assertThat(s).contains(token));
+        assertThat(trials.webhook("trial-unknown", body, "x")).isFalse();
+        assertThat(trials.webhook(token, body, "x")).isFalse();
+        assertThat(trials.webhook(token, body, SignNowWebhookSignature.sign(
+                cipher.decrypt((String) row.get("webhook_secret_encrypted")), body))).isTrue();
+        signNow.view(trial.documentId(), "guest@example.com");
+        jdbc.update("UPDATE signnow_trial SET command = 'CHECK' WHERE business_id = ?", b);
+        trials.runQueued();
+        assertThat(trials.get(b).report()).contains("\"status\":\"VIEWED\"", "document_viewed (not owner)",
+                "document.open (bad signature), document.open (signature ok)").doesNotContain("guest@");
 
         jdbc.update("UPDATE signnow_trial SET command = 'CLEANUP' WHERE business_id = ?", b);
         trials.runQueued();
