@@ -177,17 +177,26 @@ public class SignNowConnectionService {
     public CheckResult check(Long businessId) {
         String accountEmail = null;
         CheckResult result;
+        SignNowEnvironment env = repo.findById(businessId).map(SignNowConnection::getEnvironment)
+                .orElse(SignNowEnvironment.SANDBOX);
         try {
             Session session = session(businessId);
-            accountEmail = client.userEmail(session.environment(), session.accessToken());
-            List<String> names = client.templates(session.environment(), session.accessToken()).stream()
-                    .map(t -> t.group() ? t.name() + " (template group)" : t.name())
-                    .sorted(String.CASE_INSENSITIVE_ORDER)
-                    .toList();
-            result = new CheckResult(true, "Connection works. Templates found: " + names.size(), accountEmail, names);
+            try {
+                accountEmail = client.userEmail(session.environment(), session.accessToken());
+            } catch (SignNowException e) {
+                accountEmail = null; // display only
+            }
+            try {
+                List<String> names = client.templates(session.environment(), session.accessToken()).stream()
+                        .map(t -> t.group() ? t.name() + " (template group)" : t.name())
+                        .sorted(String.CASE_INSENSITIVE_ORDER)
+                        .toList();
+                result = new CheckResult(true, "Connection works. Templates found: " + names.size(), accountEmail, names);
+            } catch (SignNowException e) {
+                result = new CheckResult(false, "Signed in, but the template list could not be read: " + e.getMessage(),
+                        accountEmail, List.of());
+            }
         } catch (SignNowException e) {
-            SignNowEnvironment env = repo.findById(businessId).map(SignNowConnection::getEnvironment)
-                    .orElse(SignNowEnvironment.SANDBOX);
             result = new CheckResult(false, explain(e, env,
                     "The saved sign-in has expired or was revoked. Enter email and password again"),
                     accountEmail, List.of());
