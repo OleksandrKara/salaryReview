@@ -33,7 +33,7 @@ export default async function GooglePpcPage({
     <main className="mx-auto w-full min-w-0 max-w-6xl p-4 sm:p-8">
       <PageHeader title="Google PPC" role={me.role} language={me.preferredLanguage} activeBusinessId={me.activeBusinessId} businesses={me.businesses} />
       <MarketingTabs />
-      <GooglePpcView initialSelection={selection} initialData={data} initialLeads={leads} initialMoney={money} initialMargins={margins} timeZone={timeZone} />
+      <GooglePpcView initialSelection={selection} initialData={data} initialLeads={leads} initialMoney={money} initialMargins={margins} timeZone={timeZone} isOwner={me.role === 'OWNER'} />
     </main>
   );
 }

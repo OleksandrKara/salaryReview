@@ -25,7 +25,8 @@ public class AdLeadsService {
 
     public record LeadRow(long id, String name, String status, String createdAt, String campaign, String searchQuery,
                           String consultation, String procedure, String lostReason, String customerId,
-                          java.math.BigDecimal collected, java.math.BigDecimal remaining, String nextProcedureAt) {}
+                          java.math.BigDecimal collected, java.math.BigDecimal remaining, String nextProcedureAt,
+                          String consultationAt) {}
 
     public record Appointment(String status, String startAt, String services, String technician,
                               java.math.BigDecimal paid, boolean consultation) {}
@@ -74,17 +75,24 @@ public class AdLeadsService {
             var l = i.lead();
             String[] a = attribution.getOrDefault(l.id(), new String[2]);
             String procedure = null;
+            String consultationAt = l.consultAt();
             LeadFollowUpService.Outlook outlook = l.squareCustomerId() == null ? null : leads.outlookOf(l);
             if (l.squareCustomerId() != null) {
                 var appts = leads.appointments(l);
                 procedure = appts.stream().filter(x -> !"CANCELLED_BY_CUSTOMER".equals(x.status())
                                 && !"CANCELLED_BY_SELLER".equals(x.status()) && x.consultKind() == null && x.services() != null)
                         .map(LeadFollowUpService.Appointment::services).findFirst().orElse(null);
+                // The consultation date stays visible after a procedure was booked (the CRM state clears then).
+                if (consultationAt == null) {
+                    consultationAt = appts.stream().filter(x -> x.consultKind() != null && x.startAt() != null
+                                    && !"CANCELLED_BY_CUSTOMER".equals(x.status()) && !"CANCELLED_BY_SELLER".equals(x.status()))
+                            .map(LeadFollowUpService.Appointment::startAt).findFirst().orElse(null);
+                }
             }
             boolean ahead = outlook != null && !outlook.upcoming().isEmpty();
             return new LeadRow(l.id(), l.name(), l.status(), l.createdAt(), a[0], a[1], l.consultState(), procedure,
                     l.lostReason(), l.squareCustomerId(), outlook == null ? null : outlook.collected(),
-                    ahead ? outlook.remaining() : null, ahead ? outlook.upcoming().get(0).startAt() : null);
+                    ahead ? outlook.remaining() : null, ahead ? outlook.upcoming().get(0).startAt() : null, consultationAt);
         }).toList();
     }
 

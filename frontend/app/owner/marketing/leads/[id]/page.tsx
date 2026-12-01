@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { serverApi } from '../../../../lib/serverApi';
 import { t } from '../../../../lib/i18n';
@@ -39,7 +40,14 @@ export default async function AdLeadPage({ params }: { params: Promise<{ id: str
   return (
     <main className="mx-auto w-full min-w-0 max-w-3xl p-4 sm:p-8">
       <PageHeader title="Lead" role={me.role} language={lang} activeBusinessId={me.activeBusinessId} businesses={me.businesses} />
-      <BackLink fallbackHref="/owner/marketing/google-ppc">Back</BackLink>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <BackLink fallbackHref="/owner/marketing/google-ppc">Back</BackLink>
+        {me.role === 'OWNER' && (
+          <Link href={`/admin/leads/${lead.id}`} className="text-sm font-medium text-zinc-700 underline decoration-zinc-300 underline-offset-2 hover:text-zinc-900">
+            Open in CRM
+          </Link>
+        )}
+      </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
         <h1 className="min-w-0 break-words text-xl font-semibold text-zinc-900">{lead.name || 'No name'}</h1>
