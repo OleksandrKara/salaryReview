@@ -34,6 +34,7 @@ import type {
   SquareConnectionUpdateRequest,
   SeoConnectionDto,
   SeoConnectionUpdateRequest,
+  SignNowAgreementSettings,
   SignNowSettingsDto,
   SignNowSettingsUpdateRequest,
   SignNowTestResult,
@@ -294,6 +295,10 @@ export const api = {
   updateSignNowSettings: (body: SignNowSettingsUpdateRequest) =>
     proxyJson<SignNowSettingsDto>(`/api/owner/settings/signnow`, 'PUT', body),
   testSignNowConnection: () => proxyJson<SignNowTestResult>(`/api/owner/settings/signnow/test`, 'POST', {}),
+  createSignNowTemplate: () =>
+    proxyJson<SignNowAgreementSettings>(`/api/owner/settings/signnow/agreement/template`, 'POST', {}),
+  createSignNowTrial: () => proxyJson<SignNowAgreementSettings>(`/api/owner/settings/signnow/agreement/trial`, 'POST', {}),
+  deleteSignNowTrial: () => proxyDeleteJson<SignNowAgreementSettings>(`/api/owner/settings/signnow/agreement/trial`),
 
   // Site tracking config (owner): Microsoft Clarity project id per public site.
   updateTrackingConfig: (hostname: string, clarityProjectId: string) =>

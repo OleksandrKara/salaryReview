@@ -121,6 +121,14 @@ public class SignNowConnectionService {
             SignNowConnection c = repo.findForUpdate(businessId)
                     .orElseGet(() -> SignNowConnection.builder().businessId(businessId).build());
             boolean appChanged = c.getEnvironment() != environment || !Objects.equals(c.getClientId(), finalClientId);
+            // A new sign-in may be a different SignNow account: its template must be created again.
+            boolean accountChanged = finalTokens != null && finalAccountEmail != null
+                    && c.getAccountEmail() != null && !c.getAccountEmail().equalsIgnoreCase(finalAccountEmail);
+            if (appChanged || accountChanged) {
+                c.setAgreementTemplateId(null);
+                c.setAgreementTemplateVersion(null);
+                c.setAgreementTemplateCreatedAt(null);
+            }
             c.setEnvironment(environment);
             c.setClientId(finalClientId);
             if (newSecret != null) c.setClientSecretEncrypted(cipher.encrypt(newSecret));
@@ -147,14 +155,17 @@ public class SignNowConnectionService {
         return session(businessId).accessToken();
     }
 
-    private record Session(SignNowEnvironment environment, String accessToken) {
+    /** An access token together with the environment it belongs to. */
+    public record Session(SignNowEnvironment environment, String accessToken) {
         @Override
         public String toString() {
             return "Session[" + environment + "]";
         }
     }
 
-    private Session session(Long businessId) {
+    /** A fresh access token for the saved connection. A rotated refresh token is committed before
+     * this returns, whatever happens to the caller afterwards. */
+    public Session session(Long businessId) {
         TransactionTemplate own = new TransactionTemplate(tx.getTransactionManager());
         own.setPropagationBehavior(TransactionTemplate.PROPAGATION_REQUIRES_NEW);
         return own.execute(status -> {

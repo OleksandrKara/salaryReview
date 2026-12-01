@@ -99,6 +99,9 @@ public class SecurityConfig {
                                 "/api/public/sms/inbound", "/api/public/sms/status",
                                 "/api/public/voice/inbound", "/api/public/leads/call", "/r/**")
                                 .permitAll()
+                        // SignNow document events: per-agreement token plus HMAC signature
+                        // (SignNowWebhookController).
+                        .requestMatchers(HttpMethod.POST, "/api/public/webhooks/signnow/*").permitAll()
                         // The checkout-review-request satisfaction email's rating links — same "harmless
                         // public redirect, own signature check" shape as /r/** above (see
                         // CheckoutReviewRatingController/CheckoutReviewRatingSigner). Both endpoints:
