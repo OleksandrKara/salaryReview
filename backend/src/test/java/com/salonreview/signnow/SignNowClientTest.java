@@ -29,14 +29,14 @@ class SignNowClientTest {
     }
 
     @Test
-    @DisplayName("sandbox and production use their own base URL")
+    @DisplayName("development and live apps share one base URL")
     void baseUrlByEnvironment() {
         SignNowClient client = client(r -> ok("{\"access_token\":\"a\",\"refresh_token\":\"r\"}"));
 
         client.passwordGrant(SignNowEnvironment.SANDBOX, "id", "secret", "o@example.com", "pw");
         client.refresh(SignNowEnvironment.PRODUCTION, "id", "secret", "r");
 
-        assertThat(sent.get(0).url()).isEqualTo("https://api-eval.signnow.com/oauth2/token");
+        assertThat(sent.get(0).url()).isEqualTo("https://api.signnow.com/oauth2/token");
         assertThat(sent.get(1).url()).isEqualTo("https://api.signnow.com/oauth2/token");
     }
 

@@ -1,8 +1,12 @@
 package com.salonreview.signnow;
 
-/** Which SignNow API a business talks to. Sandbox is the default until the owner switches. */
+/**
+ * Which mode the owner's SignNow app is in. SignNow serves development and live apps from the same URL
+ * (there are no separate keys or hosts), so the two differ only in what the app may do on SignNow's side:
+ * a development app signs documents that are not legally binding. Development is the default.
+ */
 public enum SignNowEnvironment {
-    SANDBOX("https://api-eval.signnow.com"),
+    SANDBOX("https://api.signnow.com"),
     PRODUCTION("https://api.signnow.com");
 
     private final String baseUrl;

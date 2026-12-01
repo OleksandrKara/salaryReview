@@ -6,7 +6,7 @@ import { Spinner } from '../../../components/Spinner';
 import type { SignNowEnvironment, SignNowSettingsDto, SignNowTestResult } from '../../../lib/types';
 
 const ENVIRONMENTS: { key: SignNowEnvironment; label: string }[] = [
-  { key: 'SANDBOX', label: 'Sandbox' },
+  { key: 'SANDBOX', label: 'Development' },
   { key: 'PRODUCTION', label: 'Live' },
 ];
 
@@ -33,7 +33,7 @@ export default function SignNowSettingsForm({ initialSettings }: { initialSettin
   const environmentChanged = environment !== settings.environment;
   const unsaved = environmentChanged || [clientId, clientSecret, email, password].some((v) => v !== '');
   const status = settings.connected
-    ? `Connected, ${settings.environment === 'SANDBOX' ? 'sandbox' : 'live'}`
+    ? `Connected, ${settings.environment === 'SANDBOX' ? 'development' : 'live'}`
     : 'Not connected';
 
   async function save(e: React.FormEvent) {
@@ -119,6 +119,12 @@ export default function SignNowSettingsForm({ initialSettings }: { initialSettin
         </div>
       </fieldset>
 
+      {environment === 'SANDBOX' && (
+        <p className="text-sm text-zinc-600">
+          Development means your SignNow app has not been switched to Live in the SignNow API dashboard. It uses
+          the same SignNow server and the same keys. Documents signed in this mode are not legally binding.
+        </p>
+      )}
       {environment === 'PRODUCTION' && (
         <p role="alert" className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           Live mode uses your real SignNow account. Documents are legally binding and invites count
