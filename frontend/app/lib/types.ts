@@ -2979,3 +2979,38 @@ export type LeadSearchPage = { total: number; items: { lead: Lead; lastActivityA
 export type LeadFilterOptions = { sources: { source: string; count: number }[]; statuses: Record<string, number> };
 
 export interface LostCampaignOption { campaignId: number; name: string; active: boolean }
+
+// SignNow settings (com.salonreview.web.SignNowSettingsController). Secrets arrive masked only.
+export type SignNowEnvironment = 'SANDBOX' | 'PRODUCTION';
+
+export interface SignNowSettingsDto {
+  environment: SignNowEnvironment;
+  clientIdMasked: string | null;
+  clientIdSet: boolean;
+  clientSecretMasked: string | null;
+  clientSecretSet: boolean;
+  connected: boolean;
+  accountEmail: string | null;
+  connectedAt: string | null;
+  lastCheckedAt: string | null;
+  lastError: string | null;
+}
+
+// Blank/omitted fields keep the stored value; email + password are used once and never stored.
+export interface SignNowSettingsUpdateRequest {
+  environment: SignNowEnvironment;
+  clientId?: string;
+  clientSecret?: string;
+  email?: string;
+  password?: string;
+}
+
+export interface SignNowTestResult {
+  ok: boolean;
+  message: string;
+  accountEmail: string | null;
+  templateCount: number;
+  templateNames: string[];
+  settings: SignNowSettingsDto;
+}
+

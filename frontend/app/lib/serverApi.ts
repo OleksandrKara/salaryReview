@@ -14,6 +14,7 @@ import type {
   ProviderScheduleClosureAlertSettingsDto,
   SquareConnectionDto,
   SeoConnectionDto,
+  SignNowSettingsDto,
   SeoOverviewDto,
   AiVisibilityOverview,
   TrackingSiteDto,
@@ -225,6 +226,8 @@ export const serverApi = {
   getSquareConnection: () => serverFetch<SquareConnectionDto>(`/api/owner/settings/square`),
 
   getSeoConnection: () => serverFetch<SeoConnectionDto>(`/api/owner/settings/seo`),
+
+  getSignNowSettings: () => serverFetch<SignNowSettingsDto>(`/api/owner/settings/signnow`),
 
   getTrackingConfig: () => serverFetch<TrackingSiteDto[]>(`/api/owner/settings/tracking`),
 
