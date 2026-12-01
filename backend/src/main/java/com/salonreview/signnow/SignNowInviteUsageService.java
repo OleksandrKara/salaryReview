@@ -21,8 +21,8 @@ import java.util.function.Supplier;
 /**
  * Counts SignNow invites per business per calendar year (Pacific time) and protects the plan's
  * yearly allowance: warns from {@link #WARN_AT}, refuses new ones at {@link #BLOCK_AT}.
- * Not called anywhere yet; stage 2 (agreement in the Academy lead card) creates invites through
- * {@link #createWithinLimit}.
+ * Every agreement signing link ({@link AgreementService}) is created through
+ * {@link #createWithinLimit}; the test agreement is not counted (it is never signed).
  */
 @Service
 public class SignNowInviteUsageService {

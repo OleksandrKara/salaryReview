@@ -3015,3 +3015,53 @@ export interface SignNowTestResult {
   settings: SignNowSettingsDto;
 }
 
+
+// Enrollment agreements (com.salonreview.web.LeadAgreementsController). Dates are "YYYY-MM-DD".
+export type AgreementStatus = 'DRAFT' | 'SENT' | 'VIEWED' | 'SIGNED' | 'DECLINED' | 'EXPIRED' | 'VOIDED';
+
+export interface Agreement {
+  id: number;
+  version: number;
+  status: AgreementStatus;
+  studentName: string;
+  studentEmail: string;
+  certificateName: string;
+  courseName: string;
+  startDate: string;
+  tuition: number;
+  deposit: number;
+  balance: number;
+  balanceDueDate: string;
+  signingLink: string | null;
+  signedAt: string | null;
+  hasSignedPdf: boolean;
+  lastError: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  lastStatusAt: string;
+}
+
+export interface SignNowInviteUsage {
+  year: number;
+  used: number;
+  warnAt: number;
+  blockAt: number;
+  warning: boolean;
+  blocked: boolean;
+}
+
+export interface AgreementPanelDto {
+  problem: 'NOT_CONNECTED' | 'NO_TEMPLATE' | 'TEMPLATE_OUTDATED' | 'LIMIT' | null;
+  invites: SignNowInviteUsage;
+  courses: { name: string; price: number }[];
+  defaults: { studentName: string | null; studentEmail: string | null; deposit: number; today: string; balanceDaysBeforeStart: number };
+  agreements: Agreement[];
+}
+
+export interface SignNowAgreementSettings {
+  templateCreated: boolean;
+  templateCurrent: boolean;
+  templateCreatedAt: string | null;
+  invites: SignNowInviteUsage;
+  trial: { command: string | null; documentId: string | null; signingLink: string | null; report: string | null; hasPdf: boolean; updatedAt: string } | null;
+}

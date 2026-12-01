@@ -1,0 +1,372 @@
+package com.salonreview.signnow;
+
+import com.salonreview.config.SeoCredentialCipher;
+import com.salonreview.domain.Business;
+import com.salonreview.domain.SignNowConnection;
+import com.salonreview.repo.BusinessRepository;
+import com.salonreview.repo.SignNowConnectionRepository;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.Base64;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/** Real Postgres, fake SignNow. Not transactional (the invite limit commits on its own), so it
+ * deletes what it creates. */
+@SpringBootTest
+class AgreementDatabaseTest {
+
+    private static final Instant NOW = Instant.parse("2026-12-01T20:00:00Z");
+    private static final LocalDate START = LocalDate.of(2027, 1, 15);
+
+    @Autowired private BusinessRepository businesses;
+    @Autowired private SignNowConnectionRepository connections;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private PlatformTransactionManager transactionManager;
+
+    private final SeoCredentialCipher cipher = new SeoCredentialCipher(Base64.getEncoder().encodeToString(new byte[32]));
+    private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    private final AgreementPdf pdf = new AgreementPdf();
+    private FakeSignNow signNow;
+    private AgreementDocuments documents;
+    private AgreementService service;
+    private AgreementTrialService trials;
+    private long b;
+    private long lead;
+
+    @BeforeEach
+    void setUp() {
+        b = businesses.save(Business.builder().name("Agreements").shortCode("ag-" + System.nanoTime())
+                .timezone("America/Los_Angeles").active(true).build()).getId();
+        lead = jdbc.queryForObject("INSERT INTO lead_intake (business_id, channel, source, email, outcome) "
+                + "VALUES (?, 'Academy', 'Other', 'fake@example.com', 'MATCHED') RETURNING id", Long.class, b);
+        signNow = new FakeSignNow();
+        SignNowClient client = new SignNowClient(signNow);
+        SignNowConnectionService connectionService =
+                new SignNowConnectionService(connections, cipher, client, transactionManager);
+        documents = new AgreementDocuments(connections, connectionService, client, pdf, transactionManager,
+                "https://example.test/");
+        SignNowInviteUsageService usage = new SignNowInviteUsageService(jdbc, transactionManager, clock);
+        service = new AgreementService(jdbc, documents, client, usage, connections, cipher, clock);
+        trials = new AgreementTrialService(jdbc, documents, service, client);
+        connections.save(SignNowConnection.builder().businessId(b).clientId("id")
+                .clientSecretEncrypted(cipher.encrypt("secret")).refreshTokenEncrypted(cipher.encrypt("refresh-0"))
+                .accountEmail("owner@example.com").build());
+    }
+
+    @AfterEach
+    void cleanUp() {
+        for (String table : List.of("agreements", "signnow_trial", "signnow_invite_usage", "signnow_connection",
+                "lead_events", "lead_intake")) {
+            jdbc.update("DELETE FROM " + table + " WHERE business_id = ?", b);
+        }
+        jdbc.update("DELETE FROM business WHERE id = ?", b);
+    }
+
+    private AgreementService.Form form(String course, String tuition) {
+        return new AgreementService.Form("Jane Fake", "fake@example.com", null, course, START,
+                tuition == null ? null : new BigDecimal(tuition), null, null);
+    }
+
+    private AgreementService.Form form() {
+        return form("Brows Basic Course (Shading, Ombre)", null);
+    }
+
+    private int count(String sql) {
+        return jdbc.queryForObject(sql + " AND business_id = ?", Integer.class, b);
+    }
+
+    private int invites() {
+        return count("SELECT count(*) FROM signnow_invite_usage WHERE true");
+    }
+
+    private List<String> events() {
+        return jdbc.queryForList("SELECT text FROM lead_events WHERE business_id = ? AND type = 'CONTRACT' ORDER BY id",
+                String.class, b);
+    }
+
+    private String documentId(long agreement) {
+        return jdbc.queryForObject("SELECT signnow_document_id FROM agreements WHERE id = ?", String.class, agreement);
+    }
+
+    private static String code(Throwable e) {
+        return ((AgreementException) e).code();
+    }
+
+    @Test
+    @DisplayName("template: uploaded with fields, stored, the source and the previous template removed")
+    void template() {
+        assertThatThrownBy(() -> service.create(b, lead, form(), "anna"))
+                .satisfies(e -> assertThat(code(e)).isEqualTo("NO_TEMPLATE"));
+
+        String first = documents.createTemplate(b).getAgreementTemplateId();
+        assertThat(signNow.documents).containsOnlyKeys(first);
+        SignNowClient.Request upload = signNow.sent.stream()
+                .filter(r -> r.method().equals("POST") && r.url().endsWith("/document")).findFirst().orElseThrow();
+        assertThat(upload.headers().get("Content-Type")).startsWith("multipart/form-data; boundary=");
+        assertThat(new String(upload.binary(), StandardCharsets.ISO_8859_1)).contains("name=\"file\"", "%PDF-");
+
+        String second = documents.createTemplate(b).getAgreementTemplateId();
+        assertThat(signNow.documents).containsOnlyKeys(second);
+        assertThat(connections.findById(b).orElseThrow().getAgreementTemplateVersion()).isEqualTo(pdf.version());
+
+        jdbc.update("UPDATE signnow_connection SET agreement_template_version = 'old' WHERE business_id = ?", b);
+        assertThatThrownBy(() -> service.create(b, lead, form(), "anna"))
+                .satisfies(e -> assertThat(code(e)).isEqualTo("TEMPLATE_OUTDATED"));
+    }
+
+    @Test
+    @DisplayName("create: values filled and locked, link without email invite, invite counted, event written")
+    void create() {
+        documents.createTemplate(b);
+
+        AgreementService.Agreement a = service.create(b, lead, form(), "anna");
+
+        assertThat(a.status()).isEqualTo("SENT");
+        assertThat(a.version()).isEqualTo(1);
+        assertThat(a.deposit()).isEqualByComparingTo("1000");
+        assertThat(a.balance()).isEqualByComparingTo("1470");
+        assertThat(a.balanceDueDate()).isEqualTo(START.minusDays(14));
+        assertThat(a.certificateName()).isEqualTo("Jane Fake");
+        assertThat(a.signingLink()).isEqualTo("https://signnow.test/s/" + documentId(a.id()));
+        var fields = signNow.documents.get(documentId(a.id())).path("fields");
+        assertThat(fields).hasSize(11);
+        assertThat(fields.findValuesAsText("prefilled_text")).containsExactlyInAnyOrder("Jane Fake",
+                "fake@example.com", "Jane Fake", "Brows Basic Course (Shading, Ombre)", "January 15, 2027", "$2,470",
+                "$1,000", "$1,470", "January 1, 2027");
+        assertThat(signNow.count("POST", "/invite")).isZero();
+        assertThat(invites()).isEqualTo(1);
+        assertThat(events()).containsExactly("Договор создан: Brows Basic Course (Shading, Ombre), $2,470");
+        assertThat(signNow.subscriptions).hasSize(2).allSatisfy(s -> assertThat(s)
+                .contains("https://example.test/api/public/webhooks/signnow/"));
+    }
+
+    @Test
+    @DisplayName("same values return the same agreement; changed values void the old one and delete its document")
+    void versions() {
+        documents.createTemplate(b);
+        AgreementService.Agreement first = service.create(b, lead, form(), "anna");
+        String firstDocument = documentId(first.id());
+
+        assertThat(service.create(b, lead, form(), "anna").id()).isEqualTo(first.id());
+        assertThat(invites()).isEqualTo(1);
+
+        AgreementService.Agreement second = service.create(b, lead,
+                form("Brows Basic Course (Shading, Ombre)", "2170"), "anna");
+
+        assertThat(second.version()).isEqualTo(2);
+        assertThat(signNow.deleted).contains(firstDocument);
+        assertThat(service.list(b, lead)).extracting(AgreementService.Agreement::status).containsExactly("SENT", "VOIDED");
+        assertThat(service.get(b, lead, first.id()).signingLink()).isNull();
+        assertThat(invites()).isEqualTo(2);
+        assertThat(service.list(b + 1_000_000, lead)).isEmpty();
+        assertThatThrownBy(() -> service.revoke(b + 1_000_000, lead, second.id(), "x"))
+                .satisfies(e -> assertThat(code(e)).isEqualTo("NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("validation: course, future start, deposit not above price, due date window, email")
+    void validation() {
+        LocalDate today = LocalDate.of(2026, 12, 1);
+        String course = "BB Glow";
+        record Bad(AgreementService.Form form, String code) {
+        }
+        for (Bad bad : List.of(
+                new Bad(new AgreementService.Form(" ", "a@b.co", null, course, START, null, null, null), "STUDENT_NAME"),
+                new Bad(new AgreementService.Form("A", "nope", null, course, START, null, null, null), "STUDENT_EMAIL"),
+                new Bad(new AgreementService.Form("A", "a@b.co", null, null, START, null, null, null), "COURSE"),
+                new Bad(new AgreementService.Form("A", "a@b.co", null, course, today, null, null, null), "START_DATE"),
+                new Bad(new AgreementService.Form("A", "a@b.co", null, course, START, BigDecimal.ZERO, null, null), "TUITION"),
+                new Bad(new AgreementService.Form("A", "a@b.co", null, course, START, new BigDecimal("399.999"), null, null), "TUITION"),
+                new Bad(new AgreementService.Form("A", "a@b.co", null, course, START, null, new BigDecimal("400"), null), "DEPOSIT"),
+                new Bad(new AgreementService.Form("A", "a@b.co", null, course, START, null, null, START.plusDays(1)), "BALANCE_DUE_DATE"),
+                new Bad(new AgreementService.Form("A", "a@b.co", null, course, START, null, null, today.minusDays(1)), "BALANCE_DUE_DATE"))) {
+            assertThatThrownBy(() -> service.terms(bad.form()))
+                    .satisfies(e -> assertThat(code(e)).as(bad.code()).isEqualTo(bad.code()));
+        }
+        // A course cheaper than the default deposit, starting in five days.
+        AgreementService.Terms soon = service.terms(new AgreementService.Form("A", "a@b.co", "Cert", course,
+                today.plusDays(5), null, null, null));
+        assertThat(soon.deposit()).isEqualByComparingTo("399");
+        assertThat(soon.balance()).isEqualByComparingTo("0");
+        assertThat(soon.balanceDueDate()).isEqualTo(today);
+        assertThat(soon.fieldValues()).containsEntry("balance", "$0").containsEntry("certificate_name", "Cert");
+        assertThat(AgreementService.money(new BigDecimal("1234.50"))).isEqualTo("$1,234.50");
+    }
+
+    @Test
+    @DisplayName("at 240 invites nothing is sent to SignNow and the live agreement stays")
+    void limit() {
+        documents.createTemplate(b);
+        AgreementService.Agreement live = service.create(b, lead, form(), "anna");
+        jdbc.update("INSERT INTO signnow_invite_usage (business_id, created_at, document_id) "
+                + "SELECT ?, ?::timestamptz, 'seed' FROM generate_series(1, 239)", b, "2026-03-01T12:00:00Z");
+        long copies = signNow.count("POST", "/copy");
+
+        assertThatThrownBy(() -> service.create(b, lead, form("BB Glow", null), "anna"))
+                .satisfies(e -> assertThat(code(e)).isEqualTo("LIMIT"));
+
+        assertThat(signNow.count("POST", "/copy")).isEqualTo(copies);
+        assertThat(service.get(b, lead, live.id()).status()).isEqualTo("SENT");
+    }
+
+    @Test
+    @DisplayName("an unlocked value or a failed link leaves no document, no row and no invite")
+    void failedCreation() {
+        documents.createTemplate(b);
+
+        signNow.dropLock = true;
+        assertThatThrownBy(() -> service.create(b, lead, form(), "anna")).hasMessageContaining("is not locked");
+        signNow.dropLock = false;
+        signNow.failLink = true;
+        assertThatThrownBy(() -> service.create(b, lead, form(), "anna")).isInstanceOf(SignNowException.class);
+
+        assertThat(signNow.documents).hasSize(1); // the template
+        assertThat(service.list(b, lead)).isEmpty();
+        assertThat(invites()).isZero();
+        assertThat(events()).isEmpty();
+        signNow.failLink = false;
+        assertThat(service.create(b, lead, form(), "anna").status()).isEqualTo("SENT");
+    }
+
+    @Test
+    @DisplayName("poll: viewed, then signed with the PDF stored and one history event")
+    void signing() {
+        documents.createTemplate(b);
+        AgreementService.Agreement a = service.create(b, lead, form(), "anna");
+        String doc = documentId(a.id());
+
+        signNow.view(doc, "owner@example.com");
+        service.pollOpen();
+        assertThat(service.get(b, lead, a.id()).status()).isEqualTo("SENT");
+
+        signNow.view(doc, "guest@example.com");
+        service.pollOpen();
+        assertThat(service.get(b, lead, a.id()).status()).isEqualTo("VIEWED");
+
+        signNow.sign(doc, 1_796_000_000L);
+        signNow.failDownload = true;
+        service.pollOpen();
+        assertThat(service.get(b, lead, a.id()).status()).isEqualTo("VIEWED");
+        assertThat(service.get(b, lead, a.id()).lastError()).isNotNull();
+
+        signNow.failDownload = false;
+        service.pollOpen();
+        service.pollOpen();
+        AgreementService.Agreement signed = service.get(b, lead, a.id());
+        assertThat(signed.status()).isEqualTo("SIGNED");
+        assertThat(signed.signedAt()).isEqualTo(Instant.ofEpochSecond(1_796_000_000L));
+        assertThat(signed.hasSignedPdf()).isTrue();
+        assertThat(signed.lastError()).isNull();
+        assertThat(new String(service.signedPdf(b, lead, a.id()), StandardCharsets.UTF_8)).startsWith("%PDF-signed");
+        assertThat(service.signedPdf(b + 1_000_000, lead, a.id())).isNull();
+        assertThat(jdbc.queryForObject("SELECT audit_trail FROM agreements WHERE id = ?", String.class, a.id()))
+                .contains("document_viewed");
+        assertThat(events()).filteredOn(t -> t.startsWith("Договор подписан")).hasSize(1);
+        assertThat(signNow.count("DELETE", "/v2/event-subscriptions/")).isEqualTo(2);
+
+        assertThatThrownBy(() -> service.revoke(b, lead, a.id(), "anna"))
+                .satisfies(e -> assertThat(code(e)).isEqualTo("ALREADY_SIGNED"));
+        assertThatThrownBy(() -> service.create(b, lead, form(), "anna"))
+                .satisfies(e -> assertThat(code(e)).isEqualTo("ALREADY_SIGNED"));
+        // New values make a new version; the signed one stays signed and its document stays.
+        service.create(b, lead, form("BB Glow", null), "anna");
+        assertThat(service.list(b, lead)).extracting(AgreementService.Agreement::status).containsExactly("SENT", "SIGNED");
+        assertThat(signNow.documents).containsKey(doc);
+    }
+
+    @Test
+    @DisplayName("revoke deletes the document, but never one the student has just signed")
+    void revoke() {
+        documents.createTemplate(b);
+        AgreementService.Agreement a = service.create(b, lead, form(), "anna");
+        signNow.sign(documentId(a.id()), 1_796_000_000L);
+
+        assertThatThrownBy(() -> service.revoke(b, lead, a.id(), "anna"))
+                .satisfies(e -> assertThat(code(e)).isEqualTo("ALREADY_SIGNED"));
+        assertThat(service.get(b, lead, a.id()).status()).isEqualTo("SIGNED");
+
+        AgreementService.Agreement next = service.create(b, lead, form("BB Glow", null), "anna");
+        String doc = documentId(next.id());
+        assertThat(service.revoke(b, lead, next.id(), "anna").status()).isEqualTo("VOIDED");
+        assertThat(signNow.deleted).contains(doc);
+        assertThat(events()).last().isEqualTo("Договор отозван: BB Glow");
+    }
+
+    @Test
+    @DisplayName("webhook: only a correct signature triggers a status read; declined is recorded")
+    void webhook() {
+        documents.createTemplate(b);
+        AgreementService.Agreement a = service.create(b, lead, form(), "anna");
+        signNow.decline(documentId(a.id()));
+        var row = jdbc.queryForMap("SELECT webhook_token, webhook_secret_encrypted FROM agreements WHERE id = ?", a.id());
+        String token = (String) row.get("webhook_token");
+        String secret = cipher.decrypt((String) row.get("webhook_secret_encrypted"));
+        byte[] body = "{\"meta\":{\"event\":\"document.complete\"}}".getBytes(StandardCharsets.UTF_8);
+
+        assertThat(service.webhook(token, body, null)).isFalse();
+        assertThat(service.webhook(token, body, SignNowWebhookSignature.sign("wrong", body))).isFalse();
+        assertThat(service.webhook("unknown", body, SignNowWebhookSignature.sign(secret, body))).isFalse();
+        assertThat(service.get(b, lead, a.id()).status()).isEqualTo("SENT");
+
+        assertThat(service.webhook(token, body, SignNowWebhookSignature.sign(secret, body))).isTrue();
+        assertThat(service.get(b, lead, a.id()).status()).isEqualTo("DECLINED");
+    }
+
+    @Test
+    @DisplayName("a creation that crashed is removed after 15 minutes, with its document")
+    void staleDraft() {
+        documents.createTemplate(b);
+        String orphan = documents.createTemplate(b).getAgreementTemplateId(); // any existing document
+        jdbc.update("""
+                INSERT INTO agreements (business_id, lead_id, signnow_document_id, status, student_name, student_email,
+                    certificate_name, course_name, start_date, tuition, deposit, balance_due_date, webhook_token, created_at)
+                VALUES (?, ?, ?, 'DRAFT', 'A', 'a@b.co', 'A', 'BB Glow', '2027-01-15', 399, 399, '2027-01-01', ?, ?::timestamptz)
+                """, b, lead, orphan, "stale-" + b, "2026-12-01T19:00:00Z");
+        assertThatThrownBy(() -> service.create(b, lead, form(), "anna"))
+                .satisfies(e -> assertThat(code(e)).isEqualTo("BUSY"));
+
+        service.pollOpen();
+
+        assertThat(service.list(b, lead)).isEmpty();
+        assertThat(signNow.deleted).contains(orphan);
+    }
+
+    @Test
+    @DisplayName("queued test agreement: template made, locked document and link, no lead or invite records; clean-up")
+    void trial() {
+        jdbc.update("INSERT INTO signnow_trial (business_id, command) VALUES (?, 'CREATE')", b);
+        trials.runQueued();
+
+        AgreementTrialService.Trial trial = trials.get(b);
+        assertThat(trial.command()).isNull();
+        assertThat(trial.signingLink()).startsWith("https://signnow.test/s/");
+        assertThat(trial.report()).contains("\"fieldsFilledAndLocked\":true", "\"webhookSubscriptions\":2", "NOT_SIGNED");
+        assertThat(trial.hasPdf()).isTrue();
+        assertThat(invites()).isZero();
+        assertThat(count("SELECT count(*) FROM agreements WHERE true")).isZero();
+        assertThat(events()).isEmpty();
+        assertThatThrownBy(() -> trials.create(b)).satisfies(e -> assertThat(code(e)).isEqualTo("TRIAL_EXISTS"));
+
+        jdbc.update("UPDATE signnow_trial SET command = 'CLEANUP' WHERE business_id = ?", b);
+        trials.runQueued();
+
+        assertThat(trials.get(b)).isNull();
+        assertThat(signNow.deleted).contains(trial.documentId());
+    }
+}

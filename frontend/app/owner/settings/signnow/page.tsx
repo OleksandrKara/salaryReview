@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { serverApi } from '../../../lib/serverApi';
 import PageHeader from '../../../components/PageHeader';
+import AgreementTemplateCard from './AgreementTemplateCard';
 import SignNowSettingsForm from './SignNowSettingsForm';
 
 // Owner-only. Connects this business's SignNow account for Academy student agreements. Secrets are
@@ -8,7 +9,7 @@ import SignNowSettingsForm from './SignNowSettingsForm';
 export default async function SignNowSettingsPage() {
   const me = await serverApi.getMe();
   if (me.role !== 'OWNER') redirect('/reports');
-  const settings = await serverApi.getSignNowSettings();
+  const [settings, agreement] = await Promise.all([serverApi.getSignNowSettings(), serverApi.getSignNowAgreementSettings()]);
 
   return (
     <main className="mx-auto max-w-2xl px-4 py-10">
@@ -18,6 +19,7 @@ export default async function SignNowSettingsPage() {
         and never shown again. Email and password are used once to sign in and are not stored.
       </p>
       <SignNowSettingsForm initialSettings={settings} />
+      {settings.connected && <AgreementTemplateCard initial={agreement} />}
     </main>
   );
 }

@@ -145,6 +145,12 @@
 			<artifactId>anthropic-java</artifactId>
 			<version>2.40.1</version>
 		</dependency>
+		<!-- Enrollment agreement PDF (SignNow template). Same version Tika already brings. -->
+		<dependency>
+			<groupId>org.apache.pdfbox</groupId>
+			<artifactId>pdfbox</artifactId>
+			<version>3.0.8</version>
+		</dependency>
 		<!-- Text extraction for the RAG knowledge assistant (PDF / docs / markdown → plain text).
 		     Standalone library — not Spring AI; see openspec design D5 for why we hand-roll the rest. -->
 		<dependency>

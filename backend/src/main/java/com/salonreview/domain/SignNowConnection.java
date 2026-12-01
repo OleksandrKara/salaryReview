@@ -48,4 +48,15 @@ public class SignNowConnection {
 
     @Column(name = "last_error")
     private String lastError;
+
+    /** SignNow template of the enrollment agreement, see {@code AgreementTemplateService}. */
+    @Column(name = "agreement_template_id")
+    private String agreementTemplateId;
+
+    /** Hash of the text and field layout the template was built from. */
+    @Column(name = "agreement_template_version")
+    private String agreementTemplateVersion;
+
+    @Column(name = "agreement_template_created_at")
+    private Instant agreementTemplateCreatedAt;
 }

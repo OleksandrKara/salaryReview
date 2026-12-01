@@ -4,6 +4,7 @@ import LeadMoney from '../../../components/LeadMoney';
 import FlagIcon from '../FlagIcon';
 import Link from 'next/link';
 import { useRef, useState } from 'react';
+import AgreementPanel from './AgreementPanel';
 import { t, tf } from '../../../lib/i18n';
 import VipIcon from '../../messages/VipIcon';
 import SmsConsentIcon from '../../messages/SmsConsentIcon';
@@ -149,7 +150,7 @@ function timeOnly(iso: string, lang: Language | null): string {
   return new Date(iso).toLocaleTimeString(lang === 'RU' ? 'ru-RU' : 'en-US', { hour: 'numeric', minute: '2-digit', timeZone: PT });
 }
 
-export default function LeadCard({ initial, language = null, stopFunnel = null, canTagAcademy = false }: { initial: LeadDetail; language?: Language | null; stopFunnel?: string | null; canTagAcademy?: boolean }) {
+export default function LeadCard({ initial, language = null, stopFunnel = null, canTagAcademy = false, isOwner = false }: { initial: LeadDetail; language?: Language | null; stopFunnel?: string | null; canTagAcademy?: boolean; isOwner?: boolean }) {
   const [data, setData] = useState(initial);
   const [losing, setLosing] = useState(false);
   const [lostReason, setLostReason] = useState('');
@@ -446,6 +447,10 @@ export default function LeadCard({ initial, language = null, stopFunnel = null, 
       {isActive(lead) && (
         <RemindersPanel leadId={lead.id} reminders={data.reminders ?? []} language={language} now={now} onChanged={reload} />
       )}
+      {lead.academy && (
+        <AgreementPanel leadId={lead.id} defaultName={data.nameInfo?.name ?? lead.name} language={language} isOwner={isOwner} onChanged={reload} />
+      )}
+
       <ReminderSheet
         open={sheet} title={t(language, 'remSheetTitle')} subtitle={title} language={language} onClose={() => setSheet(false)}
         onSubmit={(body: ReachedOutBody) => send(`/api/leads/${lead.id}/reached-out`, 'POST', body)}

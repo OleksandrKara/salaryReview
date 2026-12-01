@@ -20,7 +20,9 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * Minimal SignNow REST client: OAuth2 token grants, the current user and the template list.
+ * Minimal SignNow REST client: OAuth2 token grants, the current user, the template list and the
+ * document calls of the enrollment agreement (upload, fields, template, copy, signing link, status,
+ * download, delete, event subscriptions).
  * Stateless and credential-free: every call gets what it needs as arguments. Nothing here logs,
  * and every type that holds a secret hides it from {@code toString()}.
  */
@@ -39,14 +41,24 @@ public class SignNowClient {
         Response send(Request request) throws Exception;
     }
 
-    record Request(String method, String url, Map<String, String> headers, String body) {
+    /** {@code binary} replaces {@code body} for file uploads. */
+    record Request(String method, String url, Map<String, String> headers, String body, byte[] binary) {
+        Request(String method, String url, Map<String, String> headers, String body) {
+            this(method, url, headers, body, null);
+        }
+
         @Override
         public String toString() {
             return method + " " + url;
         }
     }
 
-    record Response(int status, String body) {
+    /** {@code binary} is filled by the real transport, for downloads. */
+    record Response(int status, String body, byte[] binary) {
+        Response(int status, String body) {
+            this(status, body, body == null ? null : body.getBytes(StandardCharsets.UTF_8));
+        }
+
         @Override
         public String toString() {
             return "HTTP " + status;
@@ -78,14 +90,18 @@ public class SignNowClient {
     private static Transport httpTransport() {
         HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
         return request -> {
-            HttpRequest.Builder builder = HttpRequest.newBuilder().uri(URI.create(request.url())).timeout(TIMEOUT)
-                    .method(request.method(), request.body() == null
-                            ? HttpRequest.BodyPublishers.noBody()
-                            : HttpRequest.BodyPublishers.ofString(request.body(), StandardCharsets.UTF_8));
+            HttpRequest.BodyPublisher publisher = request.binary() != null
+                    ? HttpRequest.BodyPublishers.ofByteArray(request.binary())
+                    : request.body() == null ? HttpRequest.BodyPublishers.noBody()
+                    : HttpRequest.BodyPublishers.ofString(request.body(), StandardCharsets.UTF_8);
+            // Uploads and downloads of a PDF get more time than a plain call.
+            boolean file = request.binary() != null || request.url().contains("/download");
+            HttpRequest.Builder builder = HttpRequest.newBuilder().uri(URI.create(request.url()))
+                    .timeout(file ? TIMEOUT.multipliedBy(3) : TIMEOUT).method(request.method(), publisher);
             request.headers().forEach(builder::header);
-            HttpResponse<String> response = http.send(builder.build(),
-                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            return new Response(response.statusCode(), response.body());
+            HttpResponse<byte[]> response = http.send(builder.build(), HttpResponse.BodyHandlers.ofByteArray());
+            return new Response(response.statusCode(), new String(response.body(), StandardCharsets.UTF_8),
+                    response.body());
         };
     }
 
@@ -214,6 +230,140 @@ public class SignNowClient {
         }
     }
 
+    /** Uploads a PDF ({@code POST /document}) and returns the document id. */
+    public String uploadDocument(SignNowEnvironment env, String accessToken, String fileName, byte[] pdf) {
+        String boundary = "----salonreview" + java.util.UUID.randomUUID().toString().replace("-", "");
+        byte[] head = ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\""
+                + fileName.replaceAll("[\"\\r\\n]", "") + "\"\r\nContent-Type: application/pdf\r\n\r\n")
+                .getBytes(StandardCharsets.UTF_8);
+        byte[] tail = ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8);
+        byte[] body = new byte[head.length + pdf.length + tail.length];
+        System.arraycopy(head, 0, body, 0, head.length);
+        System.arraycopy(pdf, 0, body, head.length, pdf.length);
+        System.arraycopy(tail, 0, body, head.length + pdf.length, tail.length);
+        return requireId(call(new Request("POST", env.baseUrl() + "/document",
+                Map.of("Authorization", "Bearer " + accessToken, "Accept", "application/json",
+                        "Content-Type", "multipart/form-data; boundary=" + boundary), null, body),
+                List.of(accessToken)));
+    }
+
+    /** {@code PUT /document/{id}}: the given fields replace the document's fields. */
+    public void putFields(SignNowEnvironment env, String accessToken, String documentId,
+                          List<Map<String, Object>> fields) {
+        send(env, "PUT", "/document/" + encode(documentId), accessToken, Map.of("fields", fields));
+    }
+
+    public String createTemplate(SignNowEnvironment env, String accessToken, String documentId, String name) {
+        return requireId(send(env, "POST", "/template", accessToken,
+                Map.of("document_id", documentId, "document_name", name)));
+    }
+
+    /** A new document from a template; returns its id. */
+    public String copyTemplate(SignNowEnvironment env, String accessToken, String templateId, String name) {
+        return requireId(send(env, "POST", "/template/" + encode(templateId) + "/copy", accessToken,
+                Map.of("document_name", name)));
+    }
+
+    public JsonNode document(SignNowEnvironment env, String accessToken, String documentId) {
+        return get(env, "/document/" + encode(documentId), accessToken);
+    }
+
+    /** The audit trail: a JSON array of events. */
+    public JsonNode history(SignNowEnvironment env, String accessToken, String documentId) {
+        return get(env, "/document/" + encode(documentId) + "/historyfull", accessToken);
+    }
+
+    /** A signing link that needs no email invite; the signer needs no SignNow account. */
+    public String signingLink(SignNowEnvironment env, String accessToken, String documentId,
+                              String firstName, String lastName) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("document_id", documentId);
+        if (firstName != null && !firstName.isBlank()) body.put("firstname", firstName);
+        if (lastName != null && !lastName.isBlank()) body.put("lastname", lastName);
+        JsonNode response = send(env, "POST", "/link", accessToken, body);
+        String link = text(response, "url_no_signup");
+        if (link == null) {
+            throw new SignNowException(200, "SignNow returned no signing link");
+        }
+        return link;
+    }
+
+    /** The filled PDF with the document history pages (the signature certificate) appended. */
+    public byte[] downloadSigned(SignNowEnvironment env, String accessToken, String documentId) {
+        Response response = exchange(new Request("GET", env.baseUrl() + "/document/" + encode(documentId)
+                + "/download?type=collapsed&with_history=1",
+                Map.of("Authorization", "Bearer " + accessToken), null));
+        if (response.status() < 200 || response.status() >= 300) {
+            throw failure(response.status(), parse(response.body()), List.of(accessToken));
+        }
+        byte[] pdf = response.binary();
+        if (pdf == null || pdf.length < 5 || !new String(pdf, 0, 5, StandardCharsets.US_ASCII).equals("%PDF-")) {
+            throw new SignNowException(response.status(), "SignNow did not return a PDF");
+        }
+        return pdf;
+    }
+
+    /** Deletes a document or template. Already gone counts as done. */
+    public void delete(SignNowEnvironment env, String accessToken, String documentId) {
+        try {
+            send(env, "DELETE", "/document/" + encode(documentId), accessToken, null);
+        } catch (SignNowException e) {
+            if (e.status() != 404) throw e;
+        }
+    }
+
+    /** Webhooks 2.0 subscription for one document; returns the subscription id. */
+    public String subscribe(SignNowEnvironment env, String accessToken, String documentId, String event,
+                            String callback, String secretKey) {
+        JsonNode response = send(env, "POST", "/v2/event-subscriptions", accessToken,
+                Map.of("event", event, "entity_id", documentId,
+                        "attributes", Map.of("callback", callback, "secret_key", secretKey,
+                                "retry_count", 3, "use_tls_12", true)),
+                List.of(secretKey));
+        return text(response.path("data"), "id");
+    }
+
+    public void unsubscribe(SignNowEnvironment env, String accessToken, String subscriptionId) {
+        send(env, "DELETE", "/v2/event-subscriptions/" + encode(subscriptionId), accessToken, null);
+    }
+
+    private JsonNode send(SignNowEnvironment env, String method, String path, String accessToken, Object body) {
+        return send(env, method, path, accessToken, body, List.of());
+    }
+
+    /** A JSON call; an empty success body (204) comes back as an empty object. */
+    private JsonNode send(SignNowEnvironment env, String method, String path, String accessToken, Object body,
+                          List<String> extraSecrets) {
+        String payload = null;
+        if (body != null) {
+            try {
+                payload = json.writeValueAsString(body);
+            } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+                throw new IllegalStateException("Unserializable SignNow request", e);
+            }
+        }
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("Authorization", "Bearer " + accessToken);
+        headers.put("Accept", "application/json");
+        if (payload != null) headers.put("Content-Type", "application/json");
+        Response response = exchange(new Request(method, env.baseUrl() + path, headers, payload));
+        JsonNode parsed = parse(response.body());
+        if (response.status() < 200 || response.status() >= 300) {
+            List<String> secrets = new ArrayList<>(extraSecrets);
+            secrets.add(accessToken);
+            throw failure(response.status(), parsed, secrets);
+        }
+        return parsed == null ? json.createObjectNode() : parsed;
+    }
+
+    private static String requireId(JsonNode response) {
+        String id = text(response, "id");
+        if (id == null) {
+            throw new SignNowException(200, "SignNow returned no id");
+        }
+        return id;
+    }
+
     private Tokens token(SignNowEnvironment env, String clientId, String clientSecret, Map<String, String> form,
                          List<String> secrets) {
         String basic = Base64.getEncoder()
@@ -238,25 +388,31 @@ public class SignNowClient {
                 List.of(accessToken));
     }
 
-    private JsonNode call(Request request, List<String> secrets) {
-        Response response;
+    private Response exchange(Request request) {
         try {
-            response = transport.send(request);
+            return transport.send(request);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new SignNowException(0, "The SignNow request was interrupted");
         } catch (Exception e) {
             throw new SignNowException(0, "Could not reach SignNow (" + e.getClass().getSimpleName() + ")");
         }
+    }
+
+    private static SignNowException failure(int status, JsonNode body, List<String> secrets) {
+        String detail = errorDetail(body);
+        for (String secret : secrets) {
+            if (detail != null && secret != null && !secret.isEmpty()) detail = detail.replace(secret, "[hidden]");
+        }
+        if (detail != null && detail.length() > 200) detail = detail.substring(0, 200);
+        return new SignNowException(status, "SignNow HTTP " + status + (detail == null ? "" : ": " + detail));
+    }
+
+    private JsonNode call(Request request, List<String> secrets) {
+        Response response = exchange(request);
         JsonNode body = parse(response.body());
         if (response.status() < 200 || response.status() >= 300) {
-            String detail = errorDetail(body);
-            for (String secret : secrets) {
-                if (detail != null && secret != null && !secret.isEmpty()) detail = detail.replace(secret, "[hidden]");
-            }
-            if (detail != null && detail.length() > 200) detail = detail.substring(0, 200);
-            throw new SignNowException(response.status(),
-                    "SignNow HTTP " + response.status() + (detail == null ? "" : ": " + detail));
+            throw failure(response.status(), body, secrets);
         }
         if (body == null) {
             throw new SignNowException(response.status(), "SignNow returned an unreadable response");
