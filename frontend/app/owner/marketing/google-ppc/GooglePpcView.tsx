@@ -18,7 +18,7 @@ const dash = '-';
 
 const perUnit = (spend: number, n: number) => (n > 0 ? usd2.format(spend / n) : dash);
 
-export default function GooglePpcView({ initialSelection, initialData, initialLeads, initialMoney, initialMargins, timeZone }: { initialSelection: PeriodSelection; initialData: GooglePpcData | null; initialLeads: AdLeadRow[]; initialMoney: AdLeadMoney | null; initialMargins: Margins | null; timeZone?: string }) {
+export default function GooglePpcView({ initialSelection, initialData, initialLeads, initialMoney, initialMargins, timeZone, isOwner = false }: { initialSelection: PeriodSelection; initialData: GooglePpcData | null; initialLeads: AdLeadRow[]; initialMoney: AdLeadMoney | null; initialMargins: Margins | null; timeZone?: string; isOwner?: boolean }) {
   const [data, setData] = useState(initialData);
   const [leads, setLeads] = useState(initialLeads);
   const [money, setMoney] = useState(initialMoney);
@@ -73,7 +73,7 @@ export default function GooglePpcView({ initialSelection, initialData, initialLe
           <Kpis data={data} margins={margins} onMargins={setMargins} money={money} leads={leads} />
           <Campaigns data={data} money={money} />
           <Pages data={data} money={money} />
-          <Leads leads={leads} timeZone={timeZone} />
+          <Leads leads={leads} timeZone={timeZone} isOwner={isOwner} />
         </div>
       )}
     </div>
@@ -575,6 +575,11 @@ function Pages({ data, money }: { data: GooglePpcData; money: AdLeadMoney | null
   );
 }
 
+function fmtDateTime(iso: string | null, timeZone?: string): string {
+  if (!iso) return dash;
+  return new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone });
+}
+
 function fmtDate(iso: string | null, timeZone?: string): string {
   if (!iso) return dash;
   return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone });
@@ -586,7 +591,7 @@ const FILTER_LABEL: Record<StatusFilter, string> = { ALL: 'All', ACTIVE: 'In pro
 const inFilter = (l: AdLeadRow, f: StatusFilter) =>
   f === 'ALL' ? true : f === 'ACTIVE' ? l.status === 'NEW' || l.status === 'CONTACTED' : l.status === f;
 
-function Leads({ leads, timeZone }: { leads: AdLeadRow[]; timeZone?: string }) {
+function Leads({ leads, timeZone, isOwner }: { leads: AdLeadRow[]; timeZone?: string; isOwner: boolean }) {
   const [filter, setFilter] = useState<StatusFilter>('ALL');
   if (leads.length === 0) return null;
   const shown = leads.filter((l) => inFilter(l, filter));
@@ -615,8 +620,8 @@ function Leads({ leads, timeZone }: { leads: AdLeadRow[]; timeZone?: string }) {
         {shown.map((l) => {
           const stage = l.procedure ? `Procedure: ${l.procedure}` : consultationLabel(l.consultation);
           return (
-            <li key={l.id}>
-              <Link href={`/owner/marketing/leads/${l.id}`} className="block px-3 py-3 hover:bg-zinc-50">
+            <li key={l.id} className="relative">
+              <Link href={`/owner/marketing/leads/${l.id}`} className={`block px-3 py-3 hover:bg-zinc-50 ${isOwner ? 'pb-9' : ''}`}>
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                   <span className="min-w-0 break-words text-sm font-medium text-zinc-900">{l.name || 'No name'}</span>
                   <span className="flex shrink-0 items-center gap-2 text-xs text-zinc-500">
@@ -629,6 +634,12 @@ function Leads({ leads, timeZone }: { leads: AdLeadRow[]; timeZone?: string }) {
                   {l.searchQuery ? <span className="font-medium text-zinc-800">{l.searchQuery}</span> : <span className="text-zinc-400">not provided by Google</span>}
                   {l.campaign && <span className="text-zinc-500"> | {l.campaign}</span>}
                 </div>
+                {l.consultationAt && (
+                  <div className="mt-0.5 break-words text-xs text-zinc-600">
+                    <span className="text-zinc-500">Consultation: </span>
+                    <span className="font-medium text-zinc-800">{fmtDateTime(l.consultationAt, timeZone)}</span>
+                  </div>
+                )}
                 {stage && <div className="mt-0.5 break-words text-xs text-zinc-600">{stage}</div>}
                 {(l.collected ?? 0) > 0 || l.remaining != null ? (
                   <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums">
@@ -642,6 +653,11 @@ function Leads({ leads, timeZone }: { leads: AdLeadRow[]; timeZone?: string }) {
                   </div>
                 ) : null}
               </Link>
+              {isOwner && (
+                <Link href={`/admin/leads/${l.id}`} className="absolute bottom-2 right-3 text-xs font-medium text-zinc-600 underline decoration-zinc-300 underline-offset-2 hover:text-zinc-900">
+                  Open in CRM
+                </Link>
+              )}
             </li>
           );
         })}

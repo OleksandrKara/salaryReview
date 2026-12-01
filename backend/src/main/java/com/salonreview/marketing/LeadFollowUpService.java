@@ -300,7 +300,25 @@ public class LeadFollowUpService {
                   + " AND NOT EXISTS (SELECT 1 FROM square_booking p WHERE p.business_id = b.business_id AND p.square_customer_id = b.square_customer_id "
                   + "AND p.status = 'ACCEPTED' AND p.start_at > now() AND NOT " + ids + ")) v ON TRUE"
                 : " LEFT JOIN LATERAL (SELECT NULL::timestamptz AS last_visit_at) v ON TRUE";
-        return "SELECT x.*, c.consult_at, c.consult_state, v.last_visit_at FROM (" + leadsSelect
+        // The booking can sit on a duplicate Square profile of the same person (same phone or email): when the lead's own
+        // profile has no consultation, look for one on the person's other profiles, for leads of the last 90 days.
+        String person = "(( length(regexp_replace(COALESCE(x.phone_number, ''), '\\D', '', 'g')) >= 10 AND "
+                + "right(regexp_replace(COALESCE(sc.phone_number, ''), '\\D', '', 'g'), 10) = right(regexp_replace(x.phone_number, '\\D', '', 'g'), 10)) "
+                + "OR (COALESCE(x.email, '') <> '' AND lower(sc.email_address) = lower(x.email)))";
+        String duplicate = " LEFT JOIN LATERAL (SELECT b.start_at AS consult_at, CASE WHEN b.status = 'NO_SHOW' THEN 'NO_SHOW' "
+                + "WHEN b.start_at > now() THEN 'UPCOMING' ELSE 'DONE' END AS consult_state "
+                + "FROM square_booking b JOIN square_customer sc ON sc.business_id = b.business_id AND sc.square_customer_id = b.square_customer_id "
+                + "WHERE c.consult_at IS NULL AND x.square_customer_id IS NOT NULL AND x.created_at > now() - interval '90 days' "
+                + "AND b.business_id = " + businessId + " AND b.status IN ('ACCEPTED', 'NO_SHOW') AND b.created_at >= x.created_at - interval '2 days' "
+                + "AND " + person + " AND " + ConsultationCatalog.isConsultationSql("b", consultations.ids(businessId))
+                + " AND NOT EXISTS (SELECT 1 FROM square_booking p JOIN square_customer pc ON pc.business_id = p.business_id AND pc.square_customer_id = p.square_customer_id "
+                + "WHERE p.business_id = b.business_id AND p.status = 'ACCEPTED' AND p.start_at >= b.start_at AND NOT "
+                + ConsultationCatalog.isConsultationSql("p", consultations.ids(businessId))
+                + " AND (pc.square_customer_id = b.square_customer_id OR (length(regexp_replace(COALESCE(x.phone_number, ''), '\\D', '', 'g')) >= 10 AND "
+                + "right(regexp_replace(COALESCE(pc.phone_number, ''), '\\D', '', 'g'), 10) = right(regexp_replace(x.phone_number, '\\D', '', 'g'), 10)) "
+                + "OR (COALESCE(x.email, '') <> '' AND lower(pc.email_address) = lower(x.email)))) "
+                + "ORDER BY b.start_at DESC LIMIT 1) c2 ON TRUE";
+        return "SELECT x.*, COALESCE(c.consult_at, c2.consult_at) AS consult_at, COALESCE(c.consult_state, c2.consult_state) AS consult_state, v.last_visit_at FROM (" + leadsSelect
                 + (includeOutdated ? "" : " WHERE f.status <> 'OUTDATED' ") + ") x LEFT JOIN LATERAL ("
                 + "SELECT b.start_at AS consult_at, CASE WHEN b.status = 'NO_SHOW' THEN 'NO_SHOW' WHEN b.start_at > now() THEN 'UPCOMING' ELSE 'DONE' END AS consult_state "
                 + "FROM square_booking b WHERE b.business_id = ? AND b.square_customer_id = x.square_customer_id AND b.status IN ('ACCEPTED', 'NO_SHOW') "
@@ -308,7 +326,7 @@ public class LeadFollowUpService {
                 + " AND NOT EXISTS (SELECT 1 FROM square_booking p WHERE p.business_id = b.business_id AND p.square_customer_id = b.square_customer_id "
                 + "AND p.status = 'ACCEPTED' AND p.start_at >= b.start_at AND NOT "
                 + ConsultationCatalog.isConsultationSql("p", consultations.ids(businessId)) + ") "
-                + "ORDER BY b.start_at DESC LIMIT 1) c ON TRUE" + visit;
+                + "ORDER BY b.start_at DESC LIMIT 1) c ON TRUE" + duplicate + visit;
     }
 
     public List<LeadView> list(String status) {

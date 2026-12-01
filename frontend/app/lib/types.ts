@@ -2732,6 +2732,7 @@ export interface AdLeadRow {
   id: number; name: string | null; status: LeadStatus; createdAt: string; campaign: string | null;
   searchQuery: string | null; consultation: string | null; procedure: string | null; lostReason: string | null;
   customerId: string | null; collected: number | null; remaining: number | null; nextProcedureAt: string | null;
+  consultationAt: string | null;
 }
 export interface Margins { materialPerProcedure: number; masterPct: number; squarePct: number; updatedBy: string | null; updatedAt: string }
 export interface AdLeadCampaignMoney { campaign: string | null; campaignId: number | null; leads: number; collected: number; withUpcoming: number; remaining: number; siteDeposits: number; payers: number }
