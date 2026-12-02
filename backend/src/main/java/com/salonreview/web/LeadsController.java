@@ -210,6 +210,14 @@ public class LeadsController {
         return ResponseEntity.noContent().build();
     }
 
+    /** "Handled" on a needs-reply row: the client was answered outside SMS; works for a lead in any status. */
+    @PostMapping("/{id}/handled")
+    public ResponseEntity<Void> handled(@PathVariable long id, @AuthenticationPrincipal AppUserPrincipal me) {
+        guard(id, me);
+        leads.markHandled(id, me == null ? null : me.getUsername());
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/{id}/reached-out")
     public ResponseEntity<Void> reachedOut(@PathVariable long id, @RequestBody(required = false) LeadFollowUpService.ReachedOutRequest req,
                                            @AuthenticationPrincipal AppUserPrincipal me) {

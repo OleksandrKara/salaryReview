@@ -1688,6 +1688,16 @@ public class LeadFollowUpService {
     static final Set<String> ATTEMPT_CHANNELS = Set.of("CALL", "SMS", "MESSAGE");
 
     /** One unanswered attempt: logs it, makes sure the lead is CONTACTED and schedules the next try in 2 days. */
+    /**
+     * "Handled outside SMS": the client wrote, a person dealt with it another way (email, call, WhatsApp, a country the
+     * texting number cannot reach). Logged as a contact so the chat leaves the needs-reply queue, for a lead in any status,
+     * and changes nothing else: no status change, no reminder.
+     */
+    public void markHandled(long id, String by) {
+        LeadView lead = find(id);
+        addEvent(lead.id(), "CALL", "Handled outside SMS", by);
+    }
+
     public void recordAttempt(long id, String channel, String by) {
         String ch = channel == null || channel.isBlank() ? null : channel.trim().toUpperCase();
         if (ch != null && !ATTEMPT_CHANNELS.contains(ch)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "unknown channel");

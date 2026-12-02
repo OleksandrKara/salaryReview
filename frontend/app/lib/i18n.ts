@@ -662,6 +662,8 @@ const STRINGS = {
   rtMoreWaiting: { EN: '+{n} more', RU: 'и ещё {n}' },
   rtLastAuto: { EN: 'Since then only an automatic message: {what}, {when}. Nobody has replied personally.', RU: 'После этого ушло только автосообщение: {what}, {when}. Лично никто не ответил.' },
   nrTab: { EN: 'Needs reply', RU: 'Нужен ответ' },
+  nrHandled: { EN: 'Handled (answered another way)', RU: 'Обработано (ответили иначе)' },
+  nrHandling: { EN: 'Saving…', RU: 'Сохраняем…' },
   nrEmpty: { EN: 'Nobody is waiting for a reply. Well done.', RU: 'Никто не ждёт ответа. Отлично.' },
   nrAsk: { EN: 'Question', RU: 'Вопрос' },
   nrStatement: { EN: 'Message', RU: 'Сообщение' },
