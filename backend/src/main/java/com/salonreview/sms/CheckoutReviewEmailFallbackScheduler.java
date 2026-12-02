@@ -69,6 +69,10 @@ public class CheckoutReviewEmailFallbackScheduler {
     private final ProviderRepository providerRepository;
     private final CheckoutReviewRatingSigner ratingSigner;
     private final String publicBaseUrl;
+    /** Off since 2026-12-02 (owner decision): the satisfaction email got 23 ratings from 359 sends, the text already asks
+     * the same question, and link scanners or quick clicks produced wrong ratings. Set
+     * {@code app.checkout-review-email-fallback.enabled=true} to send it again. */
+    private final boolean enabled;
 
     public CheckoutReviewEmailFallbackScheduler(SmsReplyFlowRepository replyFlowRepository,
                                                  WinbackEmailSendRepository winbackEmailSendRepository,
@@ -79,7 +83,8 @@ public class CheckoutReviewEmailFallbackScheduler {
                                                  SmsAutomationService automationService,
                                                  ProviderRepository providerRepository,
                                                  CheckoutReviewRatingSigner ratingSigner,
-                                                 @Value("${app.public-base-url}") String publicBaseUrl) {
+                                                 @Value("${app.public-base-url}") String publicBaseUrl,
+                                                 @Value("${app.checkout-review-email-fallback.enabled:false}") boolean enabled) {
         this.replyFlowRepository = replyFlowRepository;
         this.winbackEmailSendRepository = winbackEmailSendRepository;
         this.mailchimpConfigRepository = mailchimpConfigRepository;
@@ -90,11 +95,13 @@ public class CheckoutReviewEmailFallbackScheduler {
         this.providerRepository = providerRepository;
         this.ratingSigner = ratingSigner;
         this.publicBaseUrl = publicBaseUrl;
+        this.enabled = enabled;
     }
 
     @Scheduled(fixedDelay = 60_000)
     @SchedulerLock(name = "CheckoutReviewEmailFallbackScheduler_sendDueFollowUps", lockAtLeastFor = "PT10S", lockAtMostFor = "PT2M")
     public void sendDueFollowUps() {
+        if (!enabled) return;
         for (MailchimpConfig config : mailchimpConfigRepository.findAll()) {
             if (!config.isConfigured()) {
                 continue;
