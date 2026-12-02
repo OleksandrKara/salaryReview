@@ -186,6 +186,17 @@ class LeadAutoBookTest {
     }
 
     @Test
+    void handledOutsideSmsLogsAContactWithoutChangingAnythingElse() {
+        long booked = lead("+33782751771", "BOOKED", null, "3 days", false);
+
+        service.markHandled(booked, "tester");
+
+        assertThat(status(booked)).isEqualTo("BOOKED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM lead_events WHERE lead_id = ? AND type = 'CALL' AND text = 'Handled outside SMS'", Integer.class, booked)).isEqualTo(1);
+        assertThat(open(booked)).isZero();
+    }
+
+    @Test
     void reachedOutDefaultsToTwoDaysAt9amPacificResetsAttemptsAndCompletesDueReminders() {
         long fresh = lead("+16195550051", "NEW", null, "3 days", false);
         service.recordAttempt(fresh, "CALL", "tester");

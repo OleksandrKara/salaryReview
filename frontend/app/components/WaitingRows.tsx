@@ -27,9 +27,11 @@ export interface WaitingRow {
 
 const ACTION = 'inline-flex min-h-11 items-center justify-center rounded-lg border px-3 text-sm font-medium';
 
-export default function WaitingRows({ rows, language, activeBusinessId, testId, onCreateLead, creatingKey, errorKey }: {
+export default function WaitingRows({ rows, language, activeBusinessId, testId, onCreateLead, creatingKey, errorKey, onHandled, handlingKey }: {
   rows: WaitingRow[]; language: Language | null; activeBusinessId: number | null | undefined; testId: string;
   onCreateLead?: (row: WaitingRow) => void; creatingKey?: string | null; errorKey?: string | null;
+  /** "Handled": the client was answered outside SMS (email, call, WhatsApp). Only for rows that have a lead. */
+  onHandled?: (row: WaitingRow) => void; handlingKey?: string | null;
 }) {
   return (
     <ul className="divide-y divide-current/15">
@@ -68,6 +70,11 @@ export default function WaitingRows({ rows, language, activeBusinessId, testId, 
               ) : onCreateLead ? (
                 <button type="button" disabled={creatingKey === w.key} onClick={() => onCreateLead(w)} className={`${ACTION} border-current/30 bg-white/70 disabled:opacity-60`} data-testid="waiting-create-lead">
                   {t(language, creatingKey === w.key ? 'nrCreating' : 'nrCreateLead')}
+                </button>
+              ) : null}
+              {w.leadId != null && onHandled ? (
+                <button type="button" disabled={handlingKey === w.key} onClick={() => onHandled(w)} className={`${ACTION} border-current/30 bg-white/70 disabled:opacity-60`} data-testid="waiting-handled">
+                  {t(language, handlingKey === w.key ? 'nrHandling' : 'nrHandled')}
                 </button>
               ) : null}
             </div>

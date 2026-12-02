@@ -11,6 +11,22 @@ export default function NeedsReplyPanel({ queue, failed, language, onChanged }: 
   const router = useRouter();
   const [creating, setCreating] = useState<string | null>(null);
   const [errorKey, setErrorKey] = useState<string | null>(null);
+  const [handling, setHandling] = useState<string | null>(null);
+
+  async function markHandled(row: WaitingRow) {
+    if (row.leadId == null) return;
+    setHandling(row.key);
+    setErrorKey(null);
+    try {
+      const res = await fetch(`/api/leads/${row.leadId}/handled`, { method: 'POST' });
+      if (!res.ok) throw new Error(String(res.status));
+      onChanged();
+    } catch {
+      setErrorKey(row.key);
+    } finally {
+      setHandling(null);
+    }
+  }
 
   async function createLead(row: WaitingRow) {
     setCreating(row.key);
@@ -37,7 +53,7 @@ export default function NeedsReplyPanel({ queue, failed, language, onChanged }: 
       ) : null}
       {queue && queue.items.length > 0 ? (
         <div className="min-w-0 rounded-lg bg-red-50 px-3 py-1 text-red-900 ring-1 ring-red-200">
-          <WaitingRows rows={needsReplyRows(queue)} language={language} activeBusinessId={null} testId="needs-reply" onCreateLead={createLead} creatingKey={creating} errorKey={errorKey} />
+          <WaitingRows rows={needsReplyRows(queue)} language={language} activeBusinessId={null} testId="needs-reply" onCreateLead={createLead} creatingKey={creating} errorKey={errorKey} onHandled={markHandled} handlingKey={handling} />
         </div>
       ) : null}
     </div>
