@@ -21,6 +21,7 @@ import EmailFollowUpCard from './EmailFollowUpCard';
 import { dispatchSmsUnreadCountChanged } from '../../lib/smsUnreadEvent';
 import ConfirmSendDialog from './ConfirmSendDialog';
 import { channelFor } from './confirmSend';
+import { hasNewInbound, newestInboundId } from './threadRead';
 import { hasBoldMarkers, isOverSmsLimit, parseBold, SEND_UNKNOWN_MESSAGE, sendFailureMessage, smsLengthWarning, stripBoldMarkers } from './smsText';
 
 // A compact, generally-useful set for the composer's "insert emoji" button — not exhaustive (no
@@ -187,6 +188,8 @@ export default function MessagesView({
   useEffect(() => { loadingMoreRef.current = loadingMore; }, [loadingMore]);
   const [selectedPhone, setSelectedPhone] = useState<string | null>(initialSelectedPhone ?? null);
   const [thread, setThread] = useState<SmsMessageDto[]>([]);
+  // Newest client text this screen has shown for the open thread (see threadRead.ts).
+  const shownInboundIdRef = useRef(0);
   const [threadLoading, setThreadLoading] = useState(false);
   // Merges each message with its (optional) email-follow-up into one chronologically-sorted
   // timeline, rather than always nesting the follow-up card under its trigger SMS — found live
@@ -399,6 +402,7 @@ export default function MessagesView({
       // happened to leave the scroll position of whichever thread they had open before.
       isNearBottomRef.current = true;
       setThreadLoading(true);
+      shownInboundIdRef.current = 0;
       api.getSmsThread(selectedPhone)
         .then((data) => {
           if (!cancelled) setThread(data);
@@ -469,6 +473,10 @@ export default function MessagesView({
   useEffect(() => {
     selectedPhoneRef.current = selectedPhone;
   }, [selectedPhone]);
+
+  useEffect(() => {
+    shownInboundIdRef.current = newestInboundId(thread);
+  }, [thread]);
 
   // Merges a fresh conversation summary into the list and re-sorts by lastMessageAt — the
   // single-conversation refresh used by both the SSE handler and sendReply below, so a live update
@@ -698,10 +706,14 @@ export default function MessagesView({
         }
         refreshUnreadBadge();
         if (phoneNumber && phoneNumber === selectedPhoneRef.current) {
-          api.getSmsThread(phoneNumber).then(setThread);
-          // The manager is already looking at this thread — same "already read" convention as
-          // opening it fresh (see the selectedPhone effect above).
-          api.markSmsThreadRead(phoneNumber).catch(() => {});
+          api.getSmsThread(phoneNumber).then((fresh) => {
+            // Read on arrival only when the refresh brings a client text this screen has not shown. A refresh
+            // caused by someone marking the thread unread (a manager in another tab, or this one) must not
+            // flip it straight back to read.
+            const arrived = hasNewInbound(shownInboundIdRef.current, fresh);
+            setThread(fresh);
+            if (arrived) api.markSmsThreadRead(phoneNumber).catch(() => {});
+          });
         }
       }, 250);
     });

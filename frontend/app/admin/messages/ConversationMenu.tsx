@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 type ConversationMenuVariant = 'row' | 'header';
 
@@ -21,6 +22,9 @@ interface MenuPosition {
  * app (no headless-ui/radix/floating-ui dependency here), so a few things normally free from a
  * library are handled by hand:
  *
+ * - Rendered in a portal on document.body: the conversation list rows and the panes around them use CSS
+ *   transforms (virtualized rows, the mobile slide), and a transformed ancestor becomes the containing
+ *   block of a `position: fixed` child, which sent the menu off-screen and made the buttons look dead.
  * - Positioned with `position: fixed`, computed from the trigger button's own
  *   getBoundingClientRect() rather than a plain CSS `absolute` — the row variant lives inside the
  *   conversation list's `overflow-y-auto` container, which would otherwise clip a dropdown that
@@ -134,7 +138,7 @@ export default function ConversationMenu({
           <circle cx="12" cy="19" r="1.75" />
         </svg>
       </button>
-      {open && position && (
+      {open && position && createPortal(
         <div
           ref={menuRef}
           role="menu"
@@ -182,7 +186,8 @@ export default function ConversationMenu({
             </svg>
             {blocked ? 'Unblock number' : 'Block number'}
           </button>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );
