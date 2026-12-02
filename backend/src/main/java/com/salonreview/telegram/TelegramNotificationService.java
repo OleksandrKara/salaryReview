@@ -343,12 +343,18 @@ public class TelegramNotificationService {
      * The alert says how many attachments came in, then each image follows as its own Telegram
      * photo (uploaded from our stored bytes, so Telegram never has to reach our server). */
     public boolean sendInboundSmsAlert(Long businessId, String phoneNumber, String customerName, String body, String automationKey, String websiteContext, int attachmentCount, List<SmsMessageMedia> media) {
-        return tracked(businessId, "inbound_sms_alert", "", () -> sendInboundSmsAlert0(businessId, phoneNumber, customerName, body, automationKey, websiteContext, attachmentCount, media));
+        return sendInboundSmsAlert(businessId, phoneNumber, customerName, body, automationKey, websiteContext, attachmentCount, media, Instant.now());
+    }
+
+    /** With the time the text arrived, shown in the alert with its date: a client who writes "tomorrow at 2" or "Thursday" can
+     * only be understood next to the day she wrote it (a re-sent alert comes later than the text). */
+    public boolean sendInboundSmsAlert(Long businessId, String phoneNumber, String customerName, String body, String automationKey, String websiteContext, int attachmentCount, List<SmsMessageMedia> media, Instant receivedAt) {
+        return tracked(businessId, "inbound_sms_alert", "", () -> sendInboundSmsAlert0(businessId, phoneNumber, customerName, body, automationKey, websiteContext, attachmentCount, media, receivedAt));
     }
 
     private boolean sendInboundSmsAlert0(Long businessId, String phoneNumber, String customerName, String body,
                                        String automationKey, String websiteContext, int attachmentCount,
-                                       List<SmsMessageMedia> media) {
+                                       List<SmsMessageMedia> media, Instant receivedAt) {
         TelegramNotificationConfig cfg = configService.get(businessId);
         String token = cfg.getBotToken();
         String chatId = cfg.getChatId();
@@ -362,7 +368,7 @@ public class TelegramNotificationService {
             if (ctx.found() && ctx.name() != null && !ctx.name().replaceAll("[^A-Za-z\\p{L}]", "").isEmpty()) customerName = ctx.name();
             Long leadId = ctx.found() ? ctx.leadId() : null;
             String inbound = formatInboundSmsAlert(phoneNumber, customerName, body, automationKey, websiteContext, businessId,
-                    attachmentCount, media, leadId);
+                    attachmentCount, media, leadId, receivedAt);
             String tags = LeadAlertFormat.tagsLine(ctx);
             Map<String, Object> reqBody = Map.of("chat_id", chatId,
                     "text", businessLabel(businessId) + LeadAlertFormat.insertAfterFirstLine(inbound, tags.isEmpty() ? tags : "🏷 " + tags),
@@ -422,6 +428,17 @@ public class TelegramNotificationService {
      * same rules ({@link ResponseTimes#needsHumanReply}); a rating or courtesy answering an automation is just information. */
     String formatInboundSmsAlert(String phoneNumber, String customerName, String body, String automationKey,
                                  String websiteContext, Long businessId, int attachmentCount, List<SmsMessageMedia> media, Long leadId) {
+        return formatInboundSmsAlert(phoneNumber, customerName, body, automationKey, websiteContext, businessId,
+                attachmentCount, media, leadId, null);
+    }
+
+    private static final java.time.format.DateTimeFormatter RECEIVED_AT =
+            java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d, h:mm a", java.util.Locale.US);
+
+    /** {@code receivedAt} null: no time line (the callers that do not know it). Shown in the salon's time zone. */
+    String formatInboundSmsAlert(String phoneNumber, String customerName, String body, String automationKey,
+                                 String websiteContext, Long businessId, int attachmentCount, List<SmsMessageMedia> media, Long leadId,
+                                 Instant receivedAt) {
         String displayPhone = formatPhoneDisplay(phoneNumber);
         boolean named = customerName != null && !customerName.isBlank();
         String who = escapeHtml(named ? customerName : displayPhone);
@@ -443,6 +460,9 @@ public class TelegramNotificationService {
         }
         if (websiteContext != null && !websiteContext.isBlank()) {
             sb.append(escapeHtml(websiteContext)).append('\n');
+        }
+        if (receivedAt != null) {
+            sb.append("🕒 ").append(RECEIVED_AT.format(receivedAt.atZone(java.time.ZoneId.of("America/Los_Angeles")))).append('\n');
         }
         if (body != null && !body.isBlank()) {
             sb.append("\n“").append(escapeHtml(body)).append("”\n");
