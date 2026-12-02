@@ -63,6 +63,11 @@ public class SmsMessage {
     @Column(name = "read_at")
     private Instant readAt;
 
+    /** When a person last marked this text unread by hand: {@code markThreadRead} leaves it alone for a short
+     * grace period, so a screen that still shows the thread cannot undo the flag a moment later. */
+    @Column(name = "manual_unread_at")
+    private Instant manualUnreadAt;
+
     /** When the Telegram alert for this INBOUND message was confirmed sent (or deliberately
      * skipped for a blocked number); a null here after a couple of minutes means the alert was
      * lost and {@code InboundSmsAlertSweeper} re-sends it. */

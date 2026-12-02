@@ -308,9 +308,10 @@ public interface SmsMessageRepository extends JpaRepository<SmsMessage, Long> {
     @Modifying
     @Query("UPDATE SmsMessage m SET m.readAt = :now "
             + "WHERE m.businessId = :businessId AND m.phoneNumber = :phoneNumber "
-            + "AND m.direction = 'INBOUND' AND m.readAt IS NULL")
+            + "AND m.direction = 'INBOUND' AND m.readAt IS NULL "
+            + "AND (m.manualUnreadAt IS NULL OR m.manualUnreadAt < :graceStart)")
     int markThreadRead(@Param("businessId") Long businessId, @Param("phoneNumber") String phoneNumber,
-                        @Param("now") Instant now);
+                        @Param("now") Instant now, @Param("graceStart") Instant graceStart);
 
     /** Marks the short inbound reply(ies) of one review flow read, for the automation that has already answered them
      * (see SmsMessageLogService#markFlowReplyRead). Replies longer than {@code maxLength} are left unread so a person reads them. */
@@ -323,7 +324,7 @@ public interface SmsMessageRepository extends JpaRepository<SmsMessage, Long> {
      * only the most recent inbound message in the thread. Native, not JPQL: HQL doesn't support a
      * correlated ORDER BY ... LIMIT 1 subquery, which Postgres does. */
     @Modifying
-    @Query(value = "UPDATE sms_message SET read_at = NULL WHERE id = ("
+    @Query(value = "UPDATE sms_message SET read_at = NULL, manual_unread_at = now() WHERE id = ("
             + "  SELECT id FROM sms_message WHERE business_id = :businessId AND phone_number = :phoneNumber"
             + "  AND direction = 'INBOUND' ORDER BY created_at DESC LIMIT 1)", nativeQuery = true)
     void markLastInboundUnread(@Param("businessId") Long businessId, @Param("phoneNumber") String phoneNumber);
