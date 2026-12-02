@@ -25,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -69,7 +70,7 @@ class CheckoutReviewEmailFallbackSchedulerTest {
         ratingSigner = new CheckoutReviewRatingSigner(properties);
         scheduler = new CheckoutReviewEmailFallbackScheduler(replyFlowRepository, winbackEmailSendRepository,
                 mailchimpConfigRepository, mailchimpEmailService, templateService, squareClientProvider,
-                automationService, providerRepository, ratingSigner, "https://salon.akluxnails.com");
+                automationService, providerRepository, ratingSigner, "https://salon.akluxnails.com", true);
 
         MailchimpConfig config = MailchimpConfig.builder().businessId(BUSINESS_ID)
                 .apiKey("k-us1").audienceId("a1").fromName("Lucy").fromEmail("lucy@akluxnails.com")
@@ -210,7 +211,7 @@ class CheckoutReviewEmailFallbackSchedulerTest {
         CheckoutReviewEmailFallbackScheduler unsignedScheduler = new CheckoutReviewEmailFallbackScheduler(
                 replyFlowRepository, winbackEmailSendRepository, mailchimpConfigRepository, mailchimpEmailService,
                 templateService, squareClientProvider, automationService, providerRepository,
-                new CheckoutReviewRatingSigner(new RebookingProperties()), "https://salon.akluxnails.com");
+                new CheckoutReviewRatingSigner(new RebookingProperties()), "https://salon.akluxnails.com", true);
         when(replyFlowRepository.findByBusinessIdAndAutomationKeyAndStateAndAskSmsMessageIdIsNotNull(
                 BUSINESS_ID, CheckoutReviewReplyService.AUTOMATION_KEY, SmsReplyFlow.STATE_EXPIRED))
                 .thenReturn(List.of(expiredFlow()));
@@ -237,5 +238,18 @@ class CheckoutReviewEmailFallbackSchedulerTest {
         ArgumentCaptor<WinbackEmailSend> captor = ArgumentCaptor.forClass(WinbackEmailSend.class);
         verify(winbackEmailSendRepository).save(captor.capture());
         assertThat(captor.getValue().getState()).isEqualTo(WinbackEmailSend.STATE_SEND_FAILED);
+    }
+
+    @Test
+    @DisplayName("switched off (the default): nothing is looked up and no email goes out")
+    void disabledSchedulerDoesNothing() {
+        CheckoutReviewEmailFallbackScheduler off = new CheckoutReviewEmailFallbackScheduler(
+                replyFlowRepository, winbackEmailSendRepository, mailchimpConfigRepository, mailchimpEmailService,
+                templateService, squareClientProvider, automationService, providerRepository, ratingSigner,
+                "https://salon.akluxnails.com", false);
+
+        off.sendDueFollowUps();
+
+        verifyNoInteractions(mailchimpConfigRepository, mailchimpEmailService, replyFlowRepository);
     }
 }
