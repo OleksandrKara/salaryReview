@@ -301,24 +301,37 @@ public class LeadFollowUpService {
                   + "AND p.status = 'ACCEPTED' AND p.start_at > now() AND NOT " + ids + ")) v ON TRUE"
                 : " LEFT JOIN LATERAL (SELECT NULL::timestamptz AS last_visit_at) v ON TRUE";
         // The booking can sit on a duplicate Square profile of the same person (same phone or email): when the lead's own
-        // profile has no consultation, look for one on the person's other profiles, for leads of the last 90 days.
-        String person = "(( length(regexp_replace(COALESCE(x.phone_number, ''), '\\D', '', 'g')) >= 10 AND "
-                + "right(regexp_replace(COALESCE(sc.phone_number, ''), '\\D', '', 'g'), 10) = right(regexp_replace(x.phone_number, '\\D', '', 'g'), 10)) "
-                + "OR (COALESCE(x.email, '') <> '' AND lower(sc.email_address) = lower(x.email)))";
-        String duplicate = " LEFT JOIN LATERAL (SELECT b.start_at AS consult_at, CASE WHEN b.status = 'NO_SHOW' THEN 'NO_SHOW' "
-                + "WHEN b.start_at > now() THEN 'UPCOMING' ELSE 'DONE' END AS consult_state "
-                + "FROM square_booking b JOIN square_customer sc ON sc.business_id = b.business_id AND sc.square_customer_id = b.square_customer_id "
-                + "WHERE c.consult_at IS NULL AND x.square_customer_id IS NOT NULL AND x.created_at > now() - interval '90 days' "
-                + "AND b.business_id = " + businessId + " AND b.status IN ('ACCEPTED', 'NO_SHOW') AND b.created_at >= x.created_at - interval '2 days' "
-                + "AND " + person + " AND " + ConsultationCatalog.isConsultationSql("b", consultations.ids(businessId))
-                + " AND NOT EXISTS (SELECT 1 FROM square_booking p JOIN square_customer pc ON pc.business_id = p.business_id AND pc.square_customer_id = p.square_customer_id "
-                + "WHERE p.business_id = b.business_id AND p.status = 'ACCEPTED' AND p.start_at >= b.start_at AND NOT "
-                + ConsultationCatalog.isConsultationSql("p", consultations.ids(businessId))
-                + " AND (pc.square_customer_id = b.square_customer_id OR (length(regexp_replace(COALESCE(x.phone_number, ''), '\\D', '', 'g')) >= 10 AND "
-                + "right(regexp_replace(COALESCE(pc.phone_number, ''), '\\D', '', 'g'), 10) = right(regexp_replace(x.phone_number, '\\D', '', 'g'), 10)) "
-                + "OR (COALESCE(x.email, '') <> '' AND lower(pc.email_address) = lower(x.email)))) "
-                + "ORDER BY b.start_at DESC LIMIT 1) c2 ON TRUE";
-        return "SELECT x.*, COALESCE(c.consult_at, c2.consult_at) AS consult_at, COALESCE(c.consult_state, c2.consult_state) AS consult_state, v.last_visit_at FROM (" + leadsSelect
+        // profile has no consultation, look for one among the business's recent consultation bookings by the person's
+        // phone or email. The recent bookings are read once into small materialized sets (with each profile's phone/email
+        // normalized once), so the lookup does not rescan the customer table for every lead.
+        java.util.Set<String> consultIds = consultations.ids(businessId);
+        String dupWith = "";
+        String duplicate = "";
+        String consultAt = "c.consult_at";
+        String consultState = "c.consult_state";
+        if (!consultIds.isEmpty()) {
+            String sameAs = "(( length(regexp_replace(COALESCE(x.phone_number, ''), '\\D', '', 'g')) >= 10 AND %1$s.ph = right(regexp_replace(x.phone_number, '\\D', '', 'g'), 10)) "
+                    + "OR (COALESCE(x.email, '') <> '' AND %1$s.em = lower(x.email)))";
+            dupWith = "WITH dup AS MATERIALIZED (SELECT b.start_at, b.status, b.created_at, "
+                    + "right(regexp_replace(COALESCE(sc.phone_number, ''), '\\D', '', 'g'), 10) AS ph, lower(COALESCE(sc.email_address, '')) AS em "
+                    + "FROM square_booking b JOIN square_customer sc ON sc.business_id = b.business_id AND sc.square_customer_id = b.square_customer_id "
+                    + "WHERE b.business_id = " + businessId + " AND b.status IN ('ACCEPTED', 'NO_SHOW') AND b.created_at > now() - interval '92 days' AND "
+                    + ConsultationCatalog.isConsultationSql("b", consultIds) + "), "
+                    + "proc AS MATERIALIZED (SELECT p.start_at, right(regexp_replace(COALESCE(pc.phone_number, ''), '\\D', '', 'g'), 10) AS ph, "
+                    + "lower(COALESCE(pc.email_address, '')) AS em "
+                    + "FROM square_booking p JOIN square_customer pc ON pc.business_id = p.business_id AND pc.square_customer_id = p.square_customer_id "
+                    + "WHERE p.business_id = " + businessId + " AND p.status = 'ACCEPTED' AND p.start_at > now() - interval '92 days' AND NOT "
+                    + ConsultationCatalog.isConsultationSql("p", consultIds) + ") ";
+            duplicate = " LEFT JOIN LATERAL (SELECT d.start_at AS consult_at, CASE WHEN d.status = 'NO_SHOW' THEN 'NO_SHOW' "
+                    + "WHEN d.start_at > now() THEN 'UPCOMING' ELSE 'DONE' END AS consult_state FROM dup d "
+                    + "WHERE c.consult_at IS NULL AND x.square_customer_id IS NOT NULL AND x.created_at > now() - interval '90 days' "
+                    + "AND d.created_at >= x.created_at - interval '2 days' AND " + sameAs.formatted("d")
+                    + " AND NOT EXISTS (SELECT 1 FROM proc q WHERE q.start_at >= d.start_at AND " + sameAs.formatted("q") + ") "
+                    + "ORDER BY d.start_at DESC LIMIT 1) c2 ON TRUE";
+            consultAt = "COALESCE(c.consult_at, c2.consult_at)";
+            consultState = "COALESCE(c.consult_state, c2.consult_state)";
+        }
+        return dupWith + "SELECT x.*, " + consultAt + " AS consult_at, " + consultState + " AS consult_state, v.last_visit_at FROM (" + leadsSelect
                 + (includeOutdated ? "" : " WHERE f.status <> 'OUTDATED' ") + ") x LEFT JOIN LATERAL ("
                 + "SELECT b.start_at AS consult_at, CASE WHEN b.status = 'NO_SHOW' THEN 'NO_SHOW' WHEN b.start_at > now() THEN 'UPCOMING' ELSE 'DONE' END AS consult_state "
                 + "FROM square_booking b WHERE b.business_id = ? AND b.square_customer_id = x.square_customer_id AND b.status IN ('ACCEPTED', 'NO_SHOW') "
