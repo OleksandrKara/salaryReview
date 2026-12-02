@@ -3,6 +3,7 @@ package com.salonreview.telegram;
 import com.salonreview.domain.Business;
 import com.salonreview.domain.TelegramNotificationConfig;
 import com.salonreview.repo.BusinessRepository;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -724,5 +725,15 @@ class TelegramNotificationServiceTest {
         assertThat(withText).contains("“Here are my brows”").contains("📷 1 photo (below)");
         assertThat(TelegramNotificationService.attachmentLine(1, java.util.List.of())).contains("1 attachment");
         assertThat(TelegramNotificationService.attachmentLine(0, java.util.List.of())).isNull();
+    }
+
+    @Test
+    void inboundAlertShowsTheDayAndTimeTheTextWasWritten() {
+        TelegramNotificationService service = service(mock(TelegramConfigService.class));
+        String text = service.formatInboundSmsAlert("+18585550100", "Jane Doe", "Tomorrow between 2 and 3 pm works", null, null, null,
+                0, List.of(), null, java.time.Instant.parse("2026-11-26T18:48:51Z"));
+        assertThat(text).contains("🕒 Thu, Nov 26, 10:48 AM").contains("Tomorrow between 2 and 3 pm works");
+        assertThat(service.formatInboundSmsAlert("+18585550100", "Jane Doe", "Hi", null, null, null, 0, List.of(), null, null))
+                .doesNotContain("🕒");
     }
 }

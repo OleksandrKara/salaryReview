@@ -46,7 +46,7 @@ public class InboundSmsAlertSweeper {
                     continue;
                 }
                 String body = TelegramNotificationService.DELAYED_ALERT_PREFIX + m.getBody();
-                if (telegram.sendInboundSmsAlert(m.getBusinessId(), m.getPhoneNumber(), null, body, m.getAutomationKey())) {
+                if (telegram.sendInboundSmsAlert(m.getBusinessId(), m.getPhoneNumber(), null, body, m.getAutomationKey(), null, 0, List.of(), m.getCreatedAt())) {
                     messageLog.markTelegramAlerted(m.getId());
                     log.warn("Inbound SMS {} had no Telegram alert, re-sent by sweeper", m.getId());
                 }
