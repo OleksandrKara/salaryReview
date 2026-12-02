@@ -173,4 +173,26 @@ class SmsMessageRepositoryConversationTest {
                 .map(SmsMessageRepository.ConversationSummaryProjection::getPhoneNumber).toList();
         assertThat(all).contains(unreadPhone, readPhone, outboundOnlyPhone);
     }
+
+    @Autowired
+    private jakarta.persistence.EntityManager entityManager;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void markThreadReadLeavesAManualUnreadAloneDuringTheGracePeriod() {
+        String phone = "+15559990011";
+        SmsMessage inbound = repository.save(SmsMessage.builder().businessId(BUSINESS_ID).direction("INBOUND").phoneNumber(phone)
+                .body("hello").status("RECEIVED").readAt(Instant.now()).createdAt(Instant.now()).build());
+        repository.flush();
+
+        repository.markLastInboundUnread(BUSINESS_ID, phone);
+        Instant now = Instant.now();
+        // A screen that still shows the thread re-reads it a moment after "Mark as unread": ignored.
+        assertThat(repository.markThreadRead(BUSINESS_ID, phone, now, now.minusSeconds(20))).isZero();
+        entityManager.refresh(inbound);
+        assertThat(inbound.getReadAt()).isNull();
+
+        // Once the grace period is over, opening the thread marks it read as before.
+        assertThat(repository.markThreadRead(BUSINESS_ID, phone, now, now.plusSeconds(60))).isEqualTo(1);
+    }
 }

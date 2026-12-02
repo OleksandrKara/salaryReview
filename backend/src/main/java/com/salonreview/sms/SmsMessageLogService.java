@@ -433,7 +433,8 @@ public class SmsMessageLogService {
     @Transactional
     public void markThreadRead(Long businessId, String phoneNumber) {
         String normalized = PhoneNumbers.normalize(phoneNumber);
-        int updated = repository.markThreadRead(businessId, normalized, Instant.now());
+        Instant now = Instant.now();
+        int updated = repository.markThreadRead(businessId, normalized, now, now.minus(MANUAL_UNREAD_GRACE));
         if (updated > 0) {
             events.broadcast(normalized);
         }
@@ -443,6 +444,10 @@ public class SmsMessageLogService {
      * person: it is marked read so the conversation does not sit in the inbox as unread. Anything longer than
      * {@link #AUTO_READ_MAX_LENGTH} characters stays unread, and so does every negative rating (staff must act on those). */
     static final int AUTO_READ_MAX_LENGTH = 30;
+
+    /** After "Mark as unread" a read request for the same thread is ignored for this long: a browser tab or a second
+     * device that still has the thread open re-reads it within a second or two, and that must not cancel the flag. */
+    static final java.time.Duration MANUAL_UNREAD_GRACE = java.time.Duration.ofSeconds(20);
 
     @Transactional
     public void markFlowReplyRead(Long flowId, String phoneNumber) {
