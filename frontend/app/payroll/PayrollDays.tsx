@@ -133,6 +133,9 @@ function ProviderCard({ p, lang, owner }: { p: ProviderSummary; lang: Language; 
   const toggle = (k: string) => setOpen((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const wages = p.regularPayCents + p.overtimePayCents + p.doubleTimePayCents;
   const prem = p.mealPremiumCents + p.restPremiumCents + p.splitShiftPremiumCents;
+  // What overtime added on top of the regular rate: x1.5 hours earn half a rate extra, x2 hours a full rate extra.
+  const overtimeExtra = Math.round(p.overtimePayCents / 3 + p.doubleTimePayCents / 2);
+  const overtimeMinutes = p.overtimeMinutes + p.doubleTimeMinutes;
   const allOpen = p.days.length > 0 && open.size === p.days.length;
   return (
     <section className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 sm:p-4" aria-label={p.name}>
@@ -146,7 +149,11 @@ function ProviderCard({ p, lang, owner }: { p: ProviderSummary; lang: Language; 
       </button>
       <dl className="mt-2 grid grid-cols-2 gap-x-4 text-sm sm:grid-cols-4">
         <div><dt className="text-xs text-zinc-500">{t(lang, 'pbHours')}</dt><dd className="tabular-nums">{hrs(p.totalMinutes)}</dd></div>
-        <div><dt className="text-xs text-zinc-500">{t(lang, 'pbWages')}</dt><dd className="tabular-nums">{usd(wages)}</dd></div>
+        <div><dt className="text-xs text-zinc-500">{t(lang, 'pbWages')}</dt><dd className="tabular-nums">{usd(wages)}</dd>
+          {overtimeExtra > 0 && (
+            <dd className="text-xs tabular-nums text-amber-700">+{usd(overtimeExtra)} {t(lang, 'pbOvertimeExtra')} ({hrs(overtimeMinutes)} h)</dd>
+          )}
+        </div>
         <div><dt className="text-xs text-zinc-500">{t(lang, 'pbPremiums')}</dt><dd className="tabular-nums">{usd(prem)}</dd></div>
         <div><dt className="text-xs text-zinc-500">{t(lang, 'pbTips')}</dt><dd className="tabular-nums">{usd(p.tipsCents)}</dd></div>
       </dl>

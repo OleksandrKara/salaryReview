@@ -320,6 +320,7 @@ const STRINGS = {
   pbRegular: { EN: 'Regular', RU: 'Обычные часы' },
   pbOvertime: { EN: 'Overtime x1.5', RU: 'Переработка x1.5' },
   pbDoubleTime: { EN: 'Double time x2', RU: 'Двойная ставка x2' },
+  pbOvertimeExtra: { EN: 'extra from overtime', RU: 'надбавка за переработку' },
   pbMealPremium: { EN: 'Meal premium (1 h)', RU: 'Доплата за обед (1 ч)' },
   pbRestPremium: { EN: 'Rest premium (1 h)', RU: 'Доплата за отдых (1 ч)' },
   pbSplitPremium: { EN: 'Split shift premium', RU: 'Доплата за разрыв смены' },
