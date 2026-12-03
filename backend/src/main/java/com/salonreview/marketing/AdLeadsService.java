@@ -53,7 +53,47 @@ public class AdLeadsService {
                         java.math.BigDecimal leftPrepaid, boolean partial, java.math.BigDecimal collected,
                         java.math.BigDecimal periodLeft, int periodLeftLeads, List<CampaignMoney> campaigns,
                         java.math.BigDecimal periodEstimate, java.math.BigDecimal periodPrepaid,
-                        int siteDeposits, Map<String, Integer> siteDepositsByPage, int payers) {}
+                        int siteDeposits, Map<String, Integer> siteDepositsByPage, int payers,
+                        java.math.BigDecimal returningCollected, int returningClients, int returningPayers) {}
+
+    /** Clients who were already known before the period and came back through a Google ad inside it. */
+    public record Returning(java.math.BigDecimal collected, int clients, int payers) {}
+
+    /**
+     * People whose very first lead is older than {@code from} but who have a Google Ads lead inside the period (an old client
+     * who clicked an ad again). They are not new customers, so they stay out of Collected and CAC, but what they paid since that
+     * Google lead came in is revenue the ads brought, and it is reported on its own line.
+     */
+    public Returning returning(LocalDate from, LocalDate to) {
+        java.math.BigDecimal zero = java.math.BigDecimal.ZERO;
+        if (from == null) return new Returning(zero, 0, 0);
+        LocalDate until = to == null ? LocalDate.now(java.time.ZoneId.of("America/Los_Angeles")) : to;
+        record Row(String customerId, String phone, String email, java.time.Instant at) {}
+        List<Row> rows = jdbc.query("""
+                WITH r AS (
+                  SELECT id, created_at, square_customer_id, phone_number, email, source,
+                         COALESCE(NULLIF(right(regexp_replace(COALESCE(phone_number, ''), '\\D', '', 'g'), 10), ''),
+                                  NULLIF(lower(COALESCE(email, '')), ''), square_customer_id, 'id:' || id) AS pkey
+                  FROM lead_intake WHERE business_id = ? AND outcome <> 'DUPLICATE'
+                ), f AS (SELECT pkey, min(created_at) AS first_at FROM r GROUP BY pkey)
+                SELECT DISTINCT ON (r.pkey) r.square_customer_id, r.phone_number, r.email, r.created_at
+                FROM r JOIN f ON f.pkey = r.pkey
+                WHERE r.source = ? AND (r.created_at AT TIME ZONE 'America/Los_Angeles')::date BETWEEN ? AND ?
+                  AND (f.first_at AT TIME ZONE 'America/Los_Angeles')::date < ?
+                ORDER BY r.pkey, r.created_at
+                """, (rs, i) -> new Row(rs.getString(1), rs.getString(2), rs.getString(3), rs.getTimestamp(4).toInstant()),
+                business.id(), GOOGLE_SOURCE, java.sql.Date.valueOf(from), java.sql.Date.valueOf(until), java.sql.Date.valueOf(from));
+        java.math.BigDecimal total = zero;
+        int payers = 0;
+        for (Row row : rows) {
+            List<String> customers = leads.customerIdsOf(row.customerId(), row.phone(), row.email());
+            java.time.ZoneId la = java.time.ZoneId.of("America/Los_Angeles");
+            java.math.BigDecimal paid = leads.collectedSince(customers, row.at().atZone(la).toLocalDate().atStartOfDay(la).toInstant());
+            total = total.add(paid);
+            if (paid.signum() > 0) payers++;
+        }
+        return new Returning(total, rows.size(), payers);
+    }
 
     private final LeadFollowUpService leads;
     private final JdbcTemplate jdbc;
@@ -98,6 +138,7 @@ public class AdLeadsService {
 
     public Money money(LocalDate from, LocalDate to) {
         java.math.BigDecimal zero = java.math.BigDecimal.ZERO;
+        Returning returning = returning(from, to);
         var everyone = leads.search(new LeadFollowUpService.LeadFilter(List.of(GOOGLE_SOURCE), null, null, null, null, null,
                 "created", false, false), 0, 1000).items();
         java.util.Set<Long> cohort = leads.search(new LeadFollowUpService.LeadFilter(List.of(GOOGLE_SOURCE), null, from, to,
@@ -169,7 +210,7 @@ public class AdLeadsService {
                 .map(a -> new CampaignMoney(a.name, a.leads, a.collected, a.withUpcoming, a.remaining, a.id, a.siteDeposits, a.payers))
                 .sorted((x, y) -> y.collected().add(y.remaining()).compareTo(x.collected().add(x.remaining()))).toList();
         return new Money(left, leftLeads, estimate, prepaid, partial, collected, periodLeft, periodLeftLeads, rows, periodEstimate, periodPrepaid, siteDeposits,
-                siteDepositsByPage(siteDepositLeads), payers);
+                siteDepositsByPage(siteDepositLeads), payers, returning.collected(), returning.clients(), returning.payers());
     }
 
     /** Landing page slugs of the tracked pages, as stored in marketing.landing_pages. */

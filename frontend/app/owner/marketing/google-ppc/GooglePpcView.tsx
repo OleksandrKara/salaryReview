@@ -89,7 +89,13 @@ function MoneyCard({ money, loading }: { money: AdLeadMoney; loading: boolean })
         <div className="min-w-0">
           <div className="text-xs font-medium text-zinc-500">Collected</div>
           <div className="mt-1 text-3xl font-semibold tabular-nums text-zinc-900">{usd0.format(money.collected)}</div>
-          <div className="mt-1 text-xs text-zinc-500">Paid so far by the Google Ads leads of this period, deposits included.</div>
+          <div className="mt-1 text-xs text-zinc-500">Paid so far by the new Google Ads leads of this period, deposits included.</div>
+          {money.returningClients > 0 && (
+            <div className="mt-2 rounded-lg bg-zinc-50 px-3 py-2 text-xs text-zinc-700 ring-1 ring-zinc-200" data-testid="returning-clients">
+              <span className="font-semibold tabular-nums text-zinc-900">+ {usd0.format(money.returningCollected)}</span> from returning clients
+              <span className="text-zinc-500"> ({num(money.returningPayers)} paid of {num(money.returningClients)} old {money.returningClients === 1 ? 'client' : 'clients'} who came back through an ad). Not in Collected or CAC, counted in Revenue, ROAS and ROMI.</span>
+            </div>
+          )}
         </div>
         <div className="min-w-0 sm:border-l sm:border-zinc-100 sm:pl-4">
           <div className="text-xs font-medium text-zinc-500">Left to collect</div>
@@ -125,7 +131,7 @@ function Kpis({ data, margins, onMargins, money, leads }: { data: GooglePpcData;
   const r = data.results;
   // One source of truth for revenue: what this period's Google Ads leads have paid since they came in, the same
   // number as Collected above. Falls back to the contact-capture figure only when the money block failed to load.
-  const revenue = money ? money.collected : r.revenue;
+  const revenue = money ? money.collected + money.returningCollected : r.revenue;
   const payers = money ? leads.filter((l) => (l.collected ?? 0) > 0).length : r.payingCustomers;
   const leadsCount = (money?.campaigns ?? []).reduce((t, m) => t + m.leads, 0);
   const roi = data.spend > 0 ? ((revenue - data.spend) / data.spend) * 100 : null;
@@ -143,7 +149,7 @@ function Kpis({ data, margins, onMargins, money, leads }: { data: GooglePpcData;
         <Kpi label="Cost per lead" value={money ? perUnit(data.spend, leadsCount) : dash} sub={money ? `${num(leadsCount)} ${leadsCount === 1 ? 'lead' : 'leads'} created in the period` : 'Not loaded'} />
         <Kpi label="Paying customers" value={money ? num(money.payers) : dash} sub={money && leadsCount > 0 ? `${((money.payers / leadsCount) * 100).toFixed(0)}% of the leads paid` : 'Leads that paid since they came in'} />
         <Kpi label="Cost per click" value={perUnit(data.spend, data.clicks)} sub={`${num(r.visitors)} landing page visitors`} />
-        <Kpi label="Revenue" value={usd0.format(revenue)} sub={`${num(payers)} paying ${payers === 1 ? 'lead' : 'leads'}, same as Collected`} />
+        <Kpi label="Revenue" value={usd0.format(revenue)} sub={money && money.returningPayers > 0 ? `${num(payers)} paying new ${payers === 1 ? 'lead' : 'leads'} + ${num(money.returningPayers)} returning ${money.returningPayers === 1 ? 'client' : 'clients'}` : `${num(payers)} paying ${payers === 1 ? 'lead' : 'leads'}, same as Collected`} />
         <Kpi label="ROAS" value={roas === null ? dash : `${roas.toFixed(2)}x`} sub="Revenue divided by spend" />
         <Kpi label="ROI" value={roi === null ? dash : `${roi.toFixed(0)}%`} sub="(Revenue - spend) / spend" />
         <Kpi

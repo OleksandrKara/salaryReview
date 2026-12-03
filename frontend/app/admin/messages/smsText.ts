@@ -100,6 +100,7 @@ export const SEND_UNKNOWN_MESSAGE =
 export function sendFailureMessage(reason: string | null | undefined, detail?: string | null): string {
   if (reason === 'empty') return 'Not sent: the message is empty.';
   if (reason === 'invalid_phone') return 'Not sent: this phone number is not valid, so it cannot receive texts.';
+  if (reason === 'unsupported_region') return 'Not sent: this number is outside the US and Canada, and our texting number cannot reach it (nothing is charged). Contact the client by email, a call or WhatsApp, then mark the chat as handled.';
   if (reason === 'media_too_large') return 'Not sent: a photo is larger than 5 MB. Use a smaller photo.';
   if (reason === 'not_configured') return 'Not sent: texting is not set up for this business (no sending number). Tell the owner.';
   if (reason === 'send_failed' && detail) return `Not sent: ${detail}. The client did not receive it. Your text is still in the box.`;
