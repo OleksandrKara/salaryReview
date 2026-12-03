@@ -32,6 +32,12 @@ const COMPOSER_EMOJIS = [
   '💅', '💇', '💆', '💖', '😅', '😢', '😮', '🤔', '👋', '🙋', '😴', '☕',
 ];
 
+/** Our texting numbers only reach the US and Canada (+1): anything else is refused by Twilio, so the composer warns up front. */
+function isOutsideNorthAmerica(phone: string): boolean {
+  const digits = phone.replace(/\D/g, '');
+  return !(digits.length === 10 || (digits.length === 11 && digits.startsWith('1')));
+}
+
 function formatPhone(phone: string): string {
   const digits = phone.replace(/\D/g, '');
   if (digits.length === 11 && digits.startsWith('1')) {
@@ -1469,6 +1475,11 @@ export default function MessagesView({
                         </button>
                       </div>
                     ))}
+                  </div>
+                )}
+                {selectedPhone && isOutsideNorthAmerica(selectedPhone) && (
+                  <div data-testid="thread-composer-region-notice" className="mx-3 mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                    This number is outside the US and Canada. Our texting number cannot reach it, so a text will not be sent. Use email, a call or WhatsApp, then mark the chat as handled.
                   </div>
                 )}
                 {draftError && (

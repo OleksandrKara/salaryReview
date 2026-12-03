@@ -878,12 +878,17 @@ public class LeadFollowUpService {
 
     /** The lead's Square customer plus duplicate profiles of the same person (same phone or email in this business). */
     private List<String> customerIds(LeadView lead) {
+        return customerIdsOf(lead.squareCustomerId(), lead.phoneNumber(), lead.email());
+    }
+
+    /** Same as {@link #customerIds(LeadView)}, from the raw fields of a lead row. */
+    List<String> customerIdsOf(String squareCustomerId, String phoneNumber, String emailAddress) {
         java.util.LinkedHashSet<String> ids = new java.util.LinkedHashSet<>();
-        if (lead.squareCustomerId() == null) return List.of();
-        ids.add(lead.squareCustomerId());
-        String digits = lead.phoneNumber() == null ? "" : lead.phoneNumber().replaceAll("\\D", "");
+        if (squareCustomerId == null) return List.of();
+        ids.add(squareCustomerId);
+        String digits = phoneNumber == null ? "" : phoneNumber.replaceAll("\\D", "");
         String phone = digits.length() < 10 ? null : digits.substring(digits.length() - 10);
-        String email = lead.email() == null || lead.email().isBlank() ? null : lead.email().trim().toLowerCase();
+        String email = emailAddress == null || emailAddress.isBlank() ? null : emailAddress.trim().toLowerCase();
         if (phone != null || email != null) {
             ids.addAll(jdbc.queryForList("""
                     SELECT square_customer_id FROM square_customer WHERE business_id = ?

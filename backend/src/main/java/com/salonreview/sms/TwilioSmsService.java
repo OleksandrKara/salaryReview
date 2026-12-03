@@ -159,7 +159,15 @@ public class TwilioSmsService {
         if (text.isBlank() && !hasMedia) return "empty";
         String digits = phoneNumber == null ? "" : phoneNumber.replaceAll("\\D", "");
         if (digits.length() < 10 || digits.length() > 15) return "invalid_phone";
+        // Our texting numbers are US toll-free numbers: they only reach US and Canada (+1). Twilio refuses anything else
+        // (error 21408), so the text is not attempted at all and the staff is told to use another channel.
+        if (!isNorthAmerican(digits)) return "unsupported_region";
         return null;
+    }
+
+    /** US/Canada numbers: ten digits, or eleven starting with the country code 1. */
+    static boolean isNorthAmerican(String digits) {
+        return digits.length() == 10 || (digits.length() == 11 && digits.startsWith("1"));
     }
 
     public SmsSendResult sendManual(Long businessId, String phoneNumber, String body, Long sentByUserId) {
