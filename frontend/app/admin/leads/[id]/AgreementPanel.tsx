@@ -6,6 +6,7 @@ import { Spinner } from '../../../components/Spinner';
 import { balance, day, defaultDeposit, defaultDueDate, draftError, addDays, usd, type AgreementDraft } from '../../../lib/agreement';
 import { t, tf } from '../../../lib/i18n';
 import type { Agreement, AgreementPanelDto, AgreementStatus, Language } from '../../../lib/types';
+import { isBasicCourse, upcomingBasicDates } from './basicCourseDates';
 
 const TONE: Record<AgreementStatus | 'NONE', string> = {
   NONE: 'bg-zinc-100 text-zinc-600',
@@ -301,6 +302,19 @@ export default function AgreementPanel({ leadId, defaultName, language, isOwner,
             </label>
             {label('startDate', t(language, 'agrStart'), { type: 'date', min: addDays(panel.defaults.today, 1) })}
             {label('balanceDueDate', t(language, 'agrDue'), { type: 'date', min: panel.defaults.today, max: draft.startDate || undefined })}
+            {isBasicCourse(draft.courseName) && upcomingBasicDates(panel.defaults.today).length > 0 && (
+              <div className="min-w-0 text-sm sm:col-span-2" data-testid="agreement-basic-dates">
+                <span className="mb-1 block text-zinc-600">Basic course dates 2027 (tap to set the start date)</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {upcomingBasicDates(panel.defaults.today).map((d) => (
+                    <button key={d.start} type="button" aria-pressed={draft.startDate === d.start} onClick={() => change('startDate', d.start)}
+                      className={`min-h-9 rounded-full px-3 py-1 text-xs font-medium ring-1 ${draft.startDate === d.start ? 'bg-zinc-900 text-white ring-zinc-900' : 'bg-white text-zinc-700 ring-zinc-300 hover:bg-zinc-50'}`}>
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
           <div className="grid grid-cols-3 items-end gap-2">
             {label('tuition', t(language, 'agrTuition'), { type: 'number', inputMode: 'decimal', min: 0, step: 'any' })}
