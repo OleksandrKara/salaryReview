@@ -295,9 +295,8 @@ export const api = {
   updateSignNowSettings: (body: SignNowSettingsUpdateRequest) =>
     proxyJson<SignNowSettingsDto>(`/api/owner/settings/signnow`, 'PUT', body),
   testSignNowConnection: () => proxyJson<SignNowTestResult>(`/api/owner/settings/signnow/test`, 'POST', {}),
-  createSignNowTemplate: () =>
-    proxyJson<SignNowAgreementSettings>(`/api/owner/settings/signnow/agreement/template`, 'POST', {}),
-  createSignNowTrial: () => proxyJson<SignNowAgreementSettings>(`/api/owner/settings/signnow/agreement/trial`, 'POST', {}),
+  createSignNowTrial: (course: string) => proxyJson<SignNowAgreementSettings>(
+    `/api/owner/settings/signnow/agreement/trial${course ? `?course=${encodeURIComponent(course)}` : ''}`, 'POST', {}),
   checkSignNowTrial: () =>
     proxyJson<SignNowAgreementSettings>(`/api/owner/settings/signnow/agreement/trial/check`, 'POST', {}),
   deleteSignNowTrial: () => proxyDeleteJson<SignNowAgreementSettings>(`/api/owner/settings/signnow/agreement/trial`),

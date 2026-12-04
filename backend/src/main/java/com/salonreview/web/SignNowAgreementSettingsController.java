@@ -1,8 +1,7 @@
 package com.salonreview.web;
 
 import com.salonreview.config.CurrentBusinessContext;
-import com.salonreview.domain.SignNowConnection;
-import com.salonreview.repo.SignNowConnectionRepository;
+import com.salonreview.signnow.AgreementCourseCatalog;
 import com.salonreview.signnow.AgreementDocuments;
 import com.salonreview.signnow.AgreementException;
 import com.salonreview.signnow.AgreementTrialService;
@@ -14,51 +13,54 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
-/** OWNER-only (under {@code /api/owner/**}): the agreement template and the test agreement. */
+/** OWNER-only (under {@code /api/owner/**}): the test agreement. */
 @RestController
 @RequestMapping("/api/owner/settings/signnow/agreement")
 public class SignNowAgreementSettingsController {
 
-    private final SignNowConnectionRepository connections;
+    private final AgreementCourseCatalog catalog;
     private final AgreementDocuments documents;
     private final AgreementTrialService trials;
     private final SignNowInviteUsageService usage;
     private final CurrentBusinessContext business;
 
-    public SignNowAgreementSettingsController(SignNowConnectionRepository connections, AgreementDocuments documents,
+    public SignNowAgreementSettingsController(AgreementCourseCatalog catalog, AgreementDocuments documents,
                                               AgreementTrialService trials, SignNowInviteUsageService usage,
                                               CurrentBusinessContext business) {
-        this.connections = connections;
+        this.catalog = catalog;
         this.documents = documents;
         this.trials = trials;
         this.usage = usage;
         this.business = business;
     }
 
-    public record AgreementSettings(boolean templateCreated, boolean templateCurrent, Instant templateCreatedAt,
+    public record CourseOption(String slug, String name) {
+    }
+
+    /** {@code catalogProblem} says why the course list of the website could not be read. */
+    public record AgreementSettings(boolean connected, List<CourseOption> courses, String catalogProblem,
                                     SignNowInviteUsageService.Usage invites, AgreementTrialService.Trial trial) {
     }
 
     @GetMapping
     public AgreementSettings get() {
-        SignNowConnection c = connections.findById(business.id()).orElse(null);
-        return new AgreementSettings(c != null && c.getAgreementTemplateId() != null,
-                c != null && documents.templateCurrent(c), c == null ? null : c.getAgreementTemplateCreatedAt(),
+        List<CourseOption> courses = List.of();
+        String catalogProblem = null;
+        try {
+            courses = catalog.catalog().courses().stream().map(c -> new CourseOption(c.slug(), c.name())).toList();
+        } catch (AgreementException e) {
+            catalogProblem = e.getMessage();
+        }
+        return new AgreementSettings(documents.connected(business.id()), courses, catalogProblem,
                 usage.usage(business.id()), trials.get(business.id()));
     }
 
-    @PostMapping("/template")
-    public AgreementSettings template() {
-        documents.createTemplate(business.id());
-        return get();
-    }
-
     @PostMapping("/trial")
-    public AgreementSettings createTrial() {
-        trials.create(business.id());
+    public AgreementSettings createTrial(@RequestParam(required = false) String course) {
+        trials.create(business.id(), course);
         return get();
     }
 

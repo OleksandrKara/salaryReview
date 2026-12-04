@@ -22,6 +22,12 @@ class FakeSignNow implements SignNowClient.Transport {
     final List<String> subscriptions = new ArrayList<>();
     /** Simulates SignNow ignoring the lock flag. */
     boolean dropLock;
+    /** Simulates SignNow ignoring the required flag of the refund checkbox. */
+    boolean dropRequired;
+    /** Values SignNow reports for the checkboxes, per field name. */
+    final Map<String, String> checkboxValues = new LinkedHashMap<>();
+    boolean failValues;
+    byte[] lastUpload;
     boolean failLink;
     boolean failDownload;
     private int ids;
@@ -36,11 +42,17 @@ class FakeSignNow implements SignNowClient.Transport {
             tokens++;
             return ok("{\"access_token\":\"access-" + tokens + "\",\"refresh_token\":\"refresh-" + tokens + "\"}");
         }
-        if (m.equals("POST") && path.equals("/document")) return ok("{\"id\":\"" + newDocument() + "\"}");
-        if (m.equals("POST") && path.equals("/template")) return ok("{\"id\":\"" + newDocument() + "\"}");
-        if (m.equals("POST") && path.matches("/template/[^/]+/copy")) {
-            if (!documents.containsKey(path.split("/")[2])) return new SignNowClient.Response(404, "{}");
+        if (m.equals("POST") && path.equals("/document")) {
+            lastUpload = r.binary();
             return ok("{\"id\":\"" + newDocument() + "\"}");
+        }
+        if (path.matches("/v2/documents/[^/]+/fields")) {
+            if (failValues) return new SignNowClient.Response(500, "{}");
+            ObjectNode answer = json.createObjectNode();
+            ArrayNode data = answer.putArray("data");
+            checkboxValues.forEach((name, value) -> data.addObject().put("name", name).put("type", "checkbox")
+                    .put("value", value));
+            return ok(answer.toString());
         }
         if (m.equals("POST") && path.equals("/link")) {
             if (failLink) return new SignNowClient.Response(500, "{\"message\":\"link down\"}");
@@ -67,6 +79,7 @@ class FakeSignNow implements SignNowClient.Transport {
                 for (JsonNode f : json.readTree(r.body()).path("fields")) {
                     ObjectNode attributes = ((ObjectNode) f).deepCopy();
                     if (dropLock) attributes.remove("lock_to_sign_prefill");
+                    if (dropRequired && f.path("name").asText().equals("refund_ack")) attributes.put("required", false);
                     fields.addObject().put("role", f.path("role").asText()).set("json_attributes", attributes);
                 }
                 return ok("{\"id\":\"" + parts[2] + "\"}");
@@ -81,7 +94,7 @@ class FakeSignNow implements SignNowClient.Transport {
         return new SignNowClient.Response(404, "{}");
     }
 
-    private String newDocument() {
+    String newDocument() {
         String id = "doc" + (++ids);
         ObjectNode doc = json.createObjectNode().put("id", id);
         doc.putArray("fields");

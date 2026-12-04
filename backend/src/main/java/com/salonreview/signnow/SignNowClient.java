@@ -21,7 +21,7 @@ import java.util.stream.Collectors;
 
 /**
  * Minimal SignNow REST client: OAuth2 token grants, the current user, the template list and the
- * document calls of the enrollment agreement (upload, fields, template, copy, signing link, status,
+ * document calls of the enrollment agreement (upload, fields, signing link, status,
  * download, delete, event subscriptions).
  * Stateless and credential-free: every call gets what it needs as arguments. Nothing here logs,
  * and every type that holds a secret hides it from {@code toString()}.
@@ -253,19 +253,13 @@ public class SignNowClient {
         send(env, "PUT", "/document/" + encode(documentId), accessToken, Map.of("fields", fields));
     }
 
-    public String createTemplate(SignNowEnvironment env, String accessToken, String documentId, String name) {
-        return requireId(send(env, "POST", "/template", accessToken,
-                Map.of("document_id", documentId, "document_name", name)));
-    }
-
-    /** A new document from a template; returns its id. */
-    public String copyTemplate(SignNowEnvironment env, String accessToken, String templateId, String name) {
-        return requireId(send(env, "POST", "/template/" + encode(templateId) + "/copy", accessToken,
-                Map.of("document_name", name)));
-    }
-
     public JsonNode document(SignNowEnvironment env, String accessToken, String documentId) {
         return get(env, "/document/" + encode(documentId), accessToken);
+    }
+
+    /** The values of the document's fields: {@code {"data": [{name, type, value}]}}. */
+    public JsonNode fieldValues(SignNowEnvironment env, String accessToken, String documentId) {
+        return get(env, "/v2/documents/" + encode(documentId) + "/fields", accessToken);
     }
 
     /** The audit trail: a JSON array of events. */

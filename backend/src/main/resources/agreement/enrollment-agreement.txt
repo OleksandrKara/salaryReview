@@ -1,46 +1,61 @@
 # Enrollment Agreement
-This agreement is between Anna Kara's Brow Studio LLC, 1357 Seventh Ave, Ste C, San Diego, CA 92101 ("the Company"), and the student named below ("the Student").
-## 1. Parties and course
+This agreement is between Anna Kara's Brow Studio LLC, 1357 Seventh Ave, Ste C, San Diego, CA 92101 ("the Company"), and the student named below ("the Student"). Schedule A (Course Description) is part of this agreement.
+## 1. Course
 - Student: {{student_name}}, email {{student_email}}. The Student confirms they are at least 18 years old.
-- Name for the Certificate of Completion, as the Student wants it to appear: {{certificate_name}}.
-- Course: {{course_name}}.
+- Name for the Certificate of Completion: {{certificate_name}}.
+- Course: {{course_name}}, as described in Schedule A. The Student received and reviewed Schedule A before signing. Schedule A is a copy of the course description as it stood on {{course_snapshot_date}}. Later changes to the Company's website do not change this agreement.
 - Start date: {{start_date}}. The Company will confirm the schedule and location in writing before the start date.
-- The Company may change the instructor, the schedule or the location of a class with notice to the Student, as long as the course content stays the same.
+- Only this agreement and Schedule A describe what the Student is buying. Website content, advertising, reviews and examples of results or earnings are not part of it.
 ## 2. Tuition and payment
-- Tuition for the course is {{tuition}}.
-- The Student pays a deposit of {{deposit}} to reserve a place. The deposit is part of the tuition and is paid after signing this agreement.
-- The remaining balance of {{balance}} is due by {{balance_due_date}}, which is two weeks before the start date unless the Company agrees otherwise in writing.
-- Payment is made through the payment link or method the Company provides. If the Student pays through a financing provider, the provider's own terms apply to that payment.
-- A place in the course is confirmed once the deposit is received. The Company may release a place if the balance is not paid by the due date.
-## 3. Cancellation and refunds
-- The deposit and any tuition already paid are non-refundable if the Student cancels or does not attend. The Student has read and accepts this before signing.
-- If the Company cancels the course, or cannot offer the Student a place on the date agreed, the Student may choose a later date or receive a full refund of what was paid.
-- If a disaster or another event outside anyone's control prevents the Student from attending, the Student should tell the Company as soon as possible. The Company reviews each case and may offer a later date or a partial or full refund at its own discretion.
+- Tuition is {{tuition}}. The Student pays a deposit of {{deposit}} after signing to reserve a seat. The deposit counts toward tuition. The balance of {{balance}} is due by {{balance_due_date}}, before training starts.
+- Payment is made through the payment link or method the Company provides. If the Student pays through a financing provider, the provider's terms apply to that payment.
+- The seat is confirmed when the deposit is received. If the balance is not paid by the due date, the Company may release the seat. Section 3 then applies.
+- If the Student has a question about a charge, the Student will contact the Company before disputing it with a card issuer or financing provider. The Company may give the issuer or provider this agreement, Schedule A and its payment, attendance and communication records. This does not limit any right the Student has under law to dispute an unauthorized or incorrect charge.
+## 3. Cancellation, no-show and refunds
+- The Company's costs for each student are committed when the Student enrolls: advertising and enrollment costs, commissions, materials, and the scheduling of instructors and live models. Seats are limited and hard to fill on short notice. If the Student cancels, does not attend or withdraws, the Company's actual loss would be impracticable or extremely difficult to fix. The parties therefore agree to the amounts in this section as the damage the Company sustains, and agree that each amount is presumed to be that damage. These are not penalties.
+- **Deposit.** The Company keeps the deposit in every case in which the Student cancels, does not attend or withdraws.
+- **Cancellation before {{balance_due_date}}.** If the Student cancels in writing before the balance due date, the Student owes no more than the deposit already paid and the balance is not charged.
+- **From {{balance_due_date}}.** From the balance due date until the course ends, the full tuition is earned by the Company when the Company has finalized materials, instructors and models for the class. If the Student cancels, does not attend or withdraws, the Company keeps what the Student has paid and the Student remains responsible for any unpaid part of the tuition. If the Company fills the Student's seat for the same class with another paying student, the Company will refund, or release the Student from, the tuition beyond the deposit.
+- **After training begins.** Tuition is earned as instruction and materials are provided. No refund is due if the Student misses sessions or withdraws.
+- If the Company cancels the course, or cannot offer the Student a place on the agreed date, the Student may choose a later date or receive a full refund of what was paid.
+- If a disaster or another event outside anyone's control prevents the Student from attending, the Student should tell the Company as soon as possible. The Company reviews each case and may offer a later date or a partial or full refund at its discretion.
 - A change of date requested by the Student is possible only if the Company agrees in writing.
-## 4. Training, attendance and materials
-- The Student attends the classes of the course and follows the instructions of the Company's instructors.
-- Taking part in the course, including the hands-on training, is required to receive the Certificate of Completion. If the Student misses a class, the Company decides whether and when it can be made up. Missed classes are not refunded.
-- Training materials and the supplies used in class are provided as described for the course. A starter kit, if the course includes one, is the kit described to the Student before enrollment, and the Company may replace an item with an equivalent one.
-- The Student agrees not to record, copy, distribute, disclose or resell any training material received from the Company.
-- The Company may remove a Student from the course for unsafe or disrespectful behavior, or for breaking the rules of the studio. No refund is due in that case.
-## 5. Health, safety and models
-- The Student tells the Company about any health condition that could affect their participation, including pregnancy, bloodborne illness or an allergy to products used in class.
-- Bloodborne pathogens: permanent makeup involves contact with blood. The Student has been told about the risks of bloodborne pathogens such as hepatitis B, hepatitis C and HIV, and agrees to follow the Company's exposure-control rules, including gloves, single-use needles and supplies, disinfection of surfaces and safe disposal of sharps.
-- The Student needs a Bloodborne Pathogens certificate before working on a model. It can be taken online, for example at cathymontie.com. The Student gives the Company the certificate and keeps it current, as the law requires.
-- The Student follows the safety and sanitation rules of the studio at all times and reports any needle stick, cut or contact with blood to the instructor right away.
-- Practice on models happens only under the supervision of the Company's instructors. The Student works only on models who have signed the studio's consent form.
-- Permanent makeup may be regulated where the Student plans to work. The Student is responsible for any license, registration or permit needed to practice in their county or state.
-## 6. No guarantees, photos and liability
-- The Company teaches the skills described for the course. It does not promise any level of skill, income, number of clients or job. Results depend on the Student's own effort and practice.
-- The Student consents to the recording of their image (photos, video and digital recordings) and of the result of their work at any stage of the training. The Company may use these recordings on its website and in advertising.
-- The Student understands that taking part is required to receive the certificate. The Student will not hold the Company, its instructors or any other student responsible for an injury the Student suffers during the hands-on training, to the extent the law allows.
-- The Student is responsible for their own belongings and for the work they do on models. The Company is not liable for loss or damage that results from the Student's own actions or from not following instructions.
-- The Company's total liability to the Student under this agreement is limited to the tuition the Student paid.
-## 7. Electronic signature and general terms
-- The Student agrees to sign this agreement electronically. An electronic signature has the same effect as a handwritten one. The Student may ask for a paper copy at any time.
-- This agreement is the whole agreement between the Company and the Student for this course. A change is valid only if it is in writing and signed or confirmed by both sides.
-- California law applies. A dispute is brought in the courts of San Diego County, California.
-- If part of this agreement is not enforceable, the rest stays in force.
-- By signing, the Student confirms that they have read this agreement, had the chance to ask questions and accept it.
+- This section does not limit any right the Student has under law that cannot be waived.
+{{refund_ack}} I have read and understand section 3 (cancellation and refunds).
+## 4. Training, attendance and completion
+- The Student attends the classes of the course and follows the instructions of the Company's instructors. The Company may change the instructor, schedule, location or format of a session for operational reasons, as long as what Schedule A promises is not materially reduced. If a change would materially reduce it, section 3 (Company cancels) applies.
+- The Certificate of Completion is issued when the Student has attended all sessions and completed the practical work the instructor requires. The instructor decides in good faith whether the requirements are met. A missed session may be made up at a time the Company chooses. Missed sessions are not refunded.
+- Materials, equipment and live models are provided as described in Schedule A. The Company may replace an item with an equivalent one.
+## 5. Health, safety and live models
+- The Student tells the Company about any condition that could affect safe participation, including pregnancy, bloodborne illness or allergies to products used in class.
+- Permanent makeup involves contact with blood. The Student has been told about the risks of bloodborne pathogens, including hepatitis B, hepatitis C and HIV, and will follow the Company's exposure-control and sanitation rules. The Student reports any needle stick, cut or contact with blood to the instructor immediately.
+- A Bloodborne Pathogens certificate from a trainer approved by the county is required before any procedure on a live person. The certificate alone does not authorize the Student to work on a live model.
+- The Student works on a live model only (a) under the direct supervision of a Company instructor, (b) on a model who is at least 18 and has signed the Company's consent form, and (c) after the Company confirms that the Student meets every legal requirement that applies to the Student for that work, including any practitioner registration or permit required by San Diego County or the State of California. If a requirement is not met, the Company may have the Student observe, practice on non-living materials, or move that part of the training to another date.
+- The Company may stop any procedure and may remove the Student from a session at any time for safety.
+## 6. Certificate and no guarantees
+- The Certificate of Completion shows only that the Student completed this course. It is not a license, registration, permit or government authorization, and it does not allow the Student to perform permanent makeup anywhere. Requirements for practicing differ by location and change over time. They are the Student's responsibility.
+- The Company does not guarantee employment, income, clients, business success or eligibility for any license or registration. Results depend on the Student's own effort and circumstances.
+## 7. Risks, release and responsibility
+- Permanent makeup training has inherent risks, including needle sticks and exposure to blood, infection, allergic or skin reactions to pigments and products, injury from equipment, and injury to or reaction in a model.
+- **THE STUDENT VOLUNTARILY ASSUMES THESE RISKS. TO THE FULLEST EXTENT CALIFORNIA LAW ALLOWS, THE STUDENT RELEASES THE COMPANY, ITS MEMBERS, MANAGERS, INSTRUCTORS, EMPLOYEES AND AUTHORIZED CONTRACTORS FROM CLAIMS FOR INJURY, ILLNESS, LOSS OR DAMAGE ARISING FROM THE TRAINING, INCLUDING CLAIMS BASED ON THEIR ORDINARY NEGLIGENCE.** This release does not apply to fraud, willful misconduct, gross negligence, violations of law, or anything else the law does not allow to be released.
+- The Student is responsible for their own conduct. The Student will cover the Company's reasonable losses and defense costs from a third-party claim to the extent the claim is caused by the Student's willful misconduct, or by a procedure the Student performed without the Company's authorization or against an instructor's instructions.
+- The Student is solely responsible for any procedure they perform after the course. The Company is not liable for the Student's later work.
+- The Company's liability to the Student under this agreement is limited to the tuition the Student paid, and the Company is not liable for lost profits or indirect damages, except where the law does not allow this limit.
+## 8. Materials, confidentiality and conduct
+- Course materials and the Company's methods are the Company's property. The Student may use them for their own training only and will not record, copy, share or resell them. This does not restrict the skills the Student has learned or the Student's lawful practice.
+- The Company may suspend or remove the Student immediately for unsafe conduct, breaking the law or the studio's safety rules, harassment, or serious disruption of a class. In that case no refund is due.
+- Nothing in this agreement prevents the Student from posting truthful reviews, making complaints, or communicating with a government agency.
+## 9. Photos and video
+- The Company may photograph and record training sessions, including the Student's work and, for evaluation and safety, the Student, and keep the recordings for training and its records.
+- Promotional use is the Student's choice, made with the checkbox below. If the Student agrees, the Company may use photos and video of the Student and the Student's work on its website, social media and advertising without payment. The Student may withdraw this consent for future use by written notice.
+{{promo_consent}} Optional: I agree that the Company may use photos and video of me and my work on its website, social media and advertising.
+- The Student has no right to photograph or use the image or information of any model. The Company obtains the model's consent separately.
+## 10. Disputes and general terms
+- California law governs. Disputes are brought in the courts of San Diego County, California, to the extent the law allows.
+- Before filing a lawsuit, each side will send the other a written notice (email is enough) describing the problem and what it asks for, and will allow 30 days to resolve it. This does not apply to small claims or to urgent court orders.
+- The Student agrees to receive and sign this agreement and Schedule A electronically. An electronic signature has the same effect as a handwritten one. The Student receives a copy when signing and by email, may ask for a paper copy at no charge, and may withdraw consent to electronic records for future documents by telling the Company in writing.
+- This agreement and Schedule A are the whole agreement for this course. A change is valid only if it is in writing and signed or confirmed by both sides. If part of this agreement cannot be enforced, the rest stays in force.
+- The Company uses the Student's information only to run the course, take payment, issue the certificate and keep its records.
+- By signing, the Student confirms they have read this agreement and Schedule A, had the chance to ask questions, and accept them.
 @signature
 **Company:** Anna Kara's Brow Studio LLC, 1357 Seventh Ave, Ste C, San Diego, CA 92101. The Company accepts this agreement when the Student signs it.

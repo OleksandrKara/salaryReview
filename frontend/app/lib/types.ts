@@ -3027,6 +3027,7 @@ export interface Agreement {
   studentName: string;
   studentEmail: string;
   certificateName: string;
+  courseSlug: string | null; // null on agreements made before the course catalog
   courseName: string;
   startDate: string;
   tuition: number;
@@ -3040,6 +3041,23 @@ export interface Agreement {
   createdBy: string | null;
   createdAt: string;
   lastStatusAt: string;
+  promoConsent: boolean | null; // optional photo checkbox of a signed agreement; null when unknown
+}
+
+// A course as the PMU website publishes it (/academy/courses.json); Schedule A repeats these fields.
+export interface AgreementCourse {
+  slug: string;
+  name: string;
+  mode: string;
+  duration: string;
+  classHours: number | null;
+  price: number | null;
+  level: string;
+  category: string;
+  program: string[];
+  days: { title: string; points: string[] }[];
+  kit: string[];
+  sourceUrl: string;
 }
 
 export interface SignNowInviteUsage {
@@ -3052,17 +3070,18 @@ export interface SignNowInviteUsage {
 }
 
 export interface AgreementPanelDto {
-  problem: 'NOT_CONNECTED' | 'NO_TEMPLATE' | 'TEMPLATE_OUTDATED' | 'LIMIT' | null;
+  problem: 'NOT_CONNECTED' | 'CATALOG' | 'LIMIT' | null;
   invites: SignNowInviteUsage;
-  courses: { name: string; price: number }[];
+  courses: AgreementCourse[];
+  courseDate: string | null;
   defaults: { studentName: string | null; studentEmail: string | null; deposit: number; today: string; balanceDaysBeforeStart: number };
   agreements: Agreement[];
 }
 
 export interface SignNowAgreementSettings {
-  templateCreated: boolean;
-  templateCurrent: boolean;
-  templateCreatedAt: string | null;
+  connected: boolean;
+  courses: { slug: string; name: string }[];
+  catalogProblem: string | null;
   invites: SignNowInviteUsage;
   trial: { command: string | null; documentId: string | null; signingLink: string | null; report: string | null; hasPdf: boolean; updatedAt: string } | null;
 }

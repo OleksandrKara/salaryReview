@@ -16,7 +16,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * A test agreement on a fictional student: the real template, fill, lock, link and webhook path,
+ * A test agreement on a fictional student: the real PDF with Schedule A, upload, fill, lock, link and
+ * webhook path,
  * without any lead, event or invite record. The owner opens the link to check the result and then
  * deletes it, which also deletes the document in SignNow.
  */
@@ -33,17 +34,22 @@ public class AgreementTrialService {
     private final SignNowClient client;
     private final SeoCredentialCipher cipher;
     private final SignNowConnectionRepository connections;
+    private final AgreementCourseCatalog catalog;
+    private final AgreementPdf agreementPdf;
     private final ObjectMapper json = new ObjectMapper();
 
     public AgreementTrialService(JdbcTemplate jdbc, AgreementDocuments documents, AgreementService agreements,
                                  SignNowClient client, SeoCredentialCipher cipher,
-                                 SignNowConnectionRepository connections) {
+                                 SignNowConnectionRepository connections, AgreementCourseCatalog catalog,
+                                 AgreementPdf agreementPdf) {
         this.jdbc = jdbc;
         this.documents = documents;
         this.agreements = agreements;
         this.client = client;
         this.cipher = cipher;
         this.connections = connections;
+        this.catalog = catalog;
+        this.agreementPdf = agreementPdf;
     }
 
     public Trial get(long businessId) {
@@ -59,20 +65,25 @@ public class AgreementTrialService {
                 rs -> rs.next() ? rs.getBytes(1) : null, businessId);
     }
 
-    public Trial create(long businessId) {
+    /** @param courseSlug the course for Schedule A, or {@code null} for the first one of the list */
+    public Trial create(long businessId, String courseSlug) {
         Trial existing = get(businessId);
         if (existing != null && existing.documentId() != null) {
             throw new AgreementException(HttpStatus.CONFLICT, "TRIAL_EXISTS", "Delete the current test agreement first");
         }
-        String templateId = documents.requireTemplate(businessId);
+        documents.requireConnected(businessId);
+        String slug = courseSlug == null || courseSlug.isBlank()
+                ? catalog.catalog().courses().get(0).slug() : courseSlug;
+        AgreementService.Draft draft = agreements.draft(new AgreementService.Form("Test Student",
+                "test.student@example.com", null, slug, agreements.today().plusDays(45), null, null, null));
+        Map<String, String> values = draft.documentValues();
+        AgreementPdf.Rendered rendered = agreementPdf.render(values, draft.course());
         SignNowConnectionService.Session s = documents.session(businessId);
-        AgreementService.Terms terms = agreements.terms(new AgreementService.Form("Test Student",
-                "test.student@example.com", null, AgreementCourses.ALL.get(0).name(),
-                agreements.today().plusDays(45), null, null, null));
+        documents.removeLegacyTemplate(s, businessId);
         AgreementDocuments.Created created;
         try {
-            created = documents.createDocument(s, templateId, "TEST agreement - delete me", terms.fieldValues(),
-                    terms.studentName(), documentId -> save(businessId, documentId));
+            created = documents.createDocument(s, rendered, "TEST agreement - delete me", values,
+                    draft.terms().studentName(), documentId -> save(businessId, documentId));
         } catch (RuntimeException e) {
             // The half-made document is already deleted: forget it so a new test can start.
             jdbc.update("UPDATE signnow_trial SET document_id = NULL WHERE business_id = ?", businessId);
@@ -129,14 +140,22 @@ public class AgreementTrialService {
             JsonNode history = client.history(s.environment(), s.accessToken(), documentId);
             String owner = connections.findById(businessId).map(SignNowConnection::getAccountEmail).orElse(null);
             report.put("status", AgreementStatusReader.read(document, history, owner).status());
+            JsonNode course = AgreementDocuments.field(document, "course_name");
+            if (course != null) report.put("course", course.path("json_attributes").path("prefilled_text").asText());
             List<String> events = new ArrayList<>();
             history.forEach(e -> events.add(e.path("event").asText()
                     + (owner != null && owner.equalsIgnoreCase(e.path("email").asText()) ? "" : " (not owner)")));
             report.put("historyEvents", events);
             pdf = client.downloadSigned(s.environment(), s.accessToken(), documentId);
             report.put("pdfBytes", pdf.length);
+            AgreementCheckboxes.Reading checkboxes = AgreementCheckboxes.read(document,
+                    client.fieldValues(s.environment(), s.accessToken(), documentId));
+            report.put("promoConsent", checkboxes.promoConsent() == null ? "unknown" : checkboxes.promoConsent());
+            report.put("checkboxes", json.readTree(checkboxes.raw()));
         } catch (SignNowException e) {
             report.put("readError", e.getMessage());
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException(e);
         }
         String events = jdbc.queryForObject("SELECT webhook_events FROM signnow_trial WHERE business_id = ?",
                 String.class, businessId);
@@ -170,23 +189,12 @@ public class AgreementTrialService {
                 } else if ("CHECK".equals(command)) {
                     check(businessId);
                 } else {
-                    if (!templateReady(businessId)) documents.createTemplate(businessId);
-                    create(businessId);
+                    create(businessId, null);
                 }
             } catch (RuntimeException e) {
                 jdbc.update("UPDATE signnow_trial SET report = ?, updated_at = now() WHERE business_id = ?",
                         write(Map.of("command", command, "error", String.valueOf(e.getMessage()))), businessId);
             }
-        }
-    }
-
-    private boolean templateReady(long businessId) {
-        try {
-            documents.requireTemplate(businessId);
-            return true;
-        } catch (AgreementException e) {
-            if ("NOT_CONNECTED".equals(e.code())) throw e;
-            return false;
         }
     }
 

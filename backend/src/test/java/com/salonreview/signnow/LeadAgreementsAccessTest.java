@@ -23,7 +23,7 @@ class LeadAgreementsAccessTest {
         when(leads.lead(7L)).thenReturn(lead);
         LeadAgreementsController controller = new LeadAgreementsController(agreements, documents,
                 mock(SignNowInviteUsageService.class), leads, mock(UserPermissionService.class),
-                mock(CurrentBusinessContext.class));
+                mock(CurrentBusinessContext.class), mock(AgreementCourseCatalog.class));
 
         assertThatThrownBy(() -> controller.panel(7L, null)).isInstanceOf(AgreementException.class)
                 .hasMessageContaining("only for Academy leads");

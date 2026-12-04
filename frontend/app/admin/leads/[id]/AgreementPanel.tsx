@@ -3,10 +3,11 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { Spinner } from '../../../components/Spinner';
-import { balance, day, defaultDeposit, defaultDueDate, draftError, addDays, usd, type AgreementDraft } from '../../../lib/agreement';
+import { balance, day, defaultDeposit, defaultDueDate, draftError, addDays, listPrice, usd, type AgreementDraft } from '../../../lib/agreement';
 import { t, tf } from '../../../lib/i18n';
 import type { Agreement, AgreementPanelDto, AgreementStatus, Language } from '../../../lib/types';
 import { isBasicCourse, upcomingBasicDates } from './basicCourseDates';
+import ScheduleAPreview from './ScheduleAPreview';
 
 const TONE: Record<AgreementStatus | 'NONE', string> = {
   NONE: 'bg-zinc-100 text-zinc-600',
@@ -18,7 +19,7 @@ const TONE: Record<AgreementStatus | 'NONE', string> = {
   EXPIRED: 'bg-red-100 text-red-800',
   VOIDED: 'bg-zinc-100 text-zinc-500',
 };
-const KNOWN_ERRORS = ['NOT_CONNECTED', 'NO_TEMPLATE', 'TEMPLATE_OUTDATED', 'LIMIT', 'ALREADY_SIGNED', 'BUSY', 'SIGNNOW',
+const KNOWN_ERRORS = ['NOT_CONNECTED', 'CATALOG', 'LIMIT', 'ALREADY_SIGNED', 'BUSY', 'SIGNNOW',
   'STUDENT_NAME', 'STUDENT_EMAIL', 'CERTIFICATE_NAME', 'COURSE', 'START_DATE', 'TUITION', 'DEPOSIT', 'BALANCE_DUE_DATE'];
 
 // text-base on phones keeps iOS from zooming into the field on focus.
@@ -27,7 +28,7 @@ const primary = 'inline-flex items-center justify-center gap-2 rounded bg-zinc-9
 const secondary = 'inline-flex items-center justify-center gap-2 rounded px-4 py-2.5 text-sm ring-1 ring-zinc-300 hover:bg-zinc-50 disabled:opacity-40 sm:py-2';
 
 const FIELD_CODES: Record<keyof AgreementDraft, string> = {
-  studentName: 'STUDENT_NAME', studentEmail: 'STUDENT_EMAIL', certificateName: 'CERTIFICATE_NAME', courseName: 'COURSE',
+  studentName: 'STUDENT_NAME', studentEmail: 'STUDENT_EMAIL', certificateName: 'CERTIFICATE_NAME', courseSlug: 'COURSE',
   startDate: 'START_DATE', tuition: 'TUITION', deposit: 'DEPOSIT', balanceDueDate: 'BALANCE_DUE_DATE',
 };
 
@@ -105,7 +106,7 @@ export default function AgreementPanel({ leadId, defaultName, language, isOwner,
       studentName: name,
       studentEmail: latest?.studentEmail ?? d.studentEmail ?? '',
       certificateName: latest && latest.certificateName !== latest.studentName ? latest.certificateName : '',
-      courseName: latest && panel.courses.some((c) => c.name === latest.courseName) ? latest.courseName : '',
+      courseSlug: panel.courses.find((c) => c.slug === latest?.courseSlug || c.name === latest?.courseName)?.slug ?? '',
       startDate: future ? latest.startDate : '',
       tuition: latest ? String(latest.tuition) : '',
       deposit: latest ? String(latest.deposit) : String(d.deposit),
@@ -124,12 +125,11 @@ export default function AgreementPanel({ leadId, defaultName, language, isOwner,
     if (field === 'tuition') marks.tuition = value !== '';
     if (field === 'deposit') marks.deposit = value !== '';
     if (field === 'balanceDueDate') marks.due = value !== '';
-    if (field === 'courseName') {
-      const course = panel.courses.find((c) => c.name === value);
-      next.tuition = course ? String(course.price) : '';
+    if (field === 'courseSlug') {
+      next.tuition = listPrice(panel.courses.find((c) => c.slug === value)?.price);
       marks.tuition = false;
     }
-    if ((field === 'courseName' || field === 'tuition') && !marks.deposit) {
+    if ((field === 'courseSlug' || field === 'tuition') && !marks.deposit) {
       next.deposit = defaultDeposit(next.tuition, panel.defaults.deposit);
     }
     if (field === 'startDate' && !marks.due) {
@@ -215,6 +215,8 @@ export default function AgreementPanel({ leadId, defaultName, language, isOwner,
   ];
 
   const rest = draft ? balance(draft.tuition, draft.deposit) : null;
+  const course = draft ? panel?.courses.find((c) => c.slug === draft.courseSlug) ?? null : null;
+  const schedule = course && panel?.courseDate ? <ScheduleAPreview course={course} date={panel.courseDate} /> : null;
   const label = (key: keyof AgreementDraft, text: string, props: React.InputHTMLAttributes<HTMLInputElement>) => (
     <label className="min-w-0 text-sm">
       <span className="mb-1 block text-zinc-600">{text}</span>
@@ -252,6 +254,11 @@ export default function AgreementPanel({ leadId, defaultName, language, isOwner,
       {latest && !draft && (
         <>
           <Terms rows={rows(latest)} />
+          {latest.status === 'SIGNED' && latest.courseSlug && (
+            <p className="text-sm text-zinc-600" data-testid="agreement-promo">
+              Promotional photos and video: {latest.promoConsent === null ? 'see the signed PDF' : latest.promoConsent ? 'agreed' : 'not agreed'}
+            </p>
+          )}
           {latest.lastError && <p className="break-words text-xs text-amber-700">{latest.lastError}</p>}
           {latest.signingLink && (
             <label className="text-sm">
@@ -295,14 +302,15 @@ export default function AgreementPanel({ leadId, defaultName, language, isOwner,
             {label('studentEmail', t(language, 'agrStudentEmail'), { type: 'email', maxLength: 60, autoComplete: 'off' })}
             <label className="min-w-0 text-sm sm:col-span-2">
               <span className="mb-1 block text-zinc-600">{t(language, 'agrCourse')}</span>
-              <select name="agreement-courseName" value={draft.courseName} onChange={(e) => change('courseName', e.target.value)} className={`${input} ${error?.code === 'COURSE' ? 'border-red-500' : ''}`}>
+              <select name="agreement-courseSlug" value={draft.courseSlug} onChange={(e) => change('courseSlug', e.target.value)} className={`${input} ${error?.code === 'COURSE' ? 'border-red-500' : ''}`}>
                 <option value="">{t(language, 'agrCoursePick')}</option>
-                {panel.courses.map((c) => <option key={c.name} value={c.name}>{c.name} · {usd(c.price)}</option>)}
+                {panel.courses.map((c) => <option key={c.slug} value={c.slug}>{c.name}{c.price === null ? '' : ` · ${usd(c.price)}`}</option>)}
               </select>
             </label>
+            {schedule && <div className="min-w-0 sm:col-span-2">{schedule}</div>}
             {label('startDate', t(language, 'agrStart'), { type: 'date', min: addDays(panel.defaults.today, 1) })}
             {label('balanceDueDate', t(language, 'agrDue'), { type: 'date', min: panel.defaults.today, max: draft.startDate || undefined })}
-            {isBasicCourse(draft.courseName) && upcomingBasicDates(panel.defaults.today).length > 0 && (
+            {course && isBasicCourse(course.name) && upcomingBasicDates(panel.defaults.today).length > 0 && (
               <div className="min-w-0 text-sm sm:col-span-2" data-testid="agreement-basic-dates">
                 <span className="mb-1 block text-zinc-600">Basic course dates 2027 (tap to set the start date)</span>
                 <div className="flex flex-wrap gap-1.5">
@@ -338,7 +346,8 @@ export default function AgreementPanel({ leadId, defaultName, language, isOwner,
       {draft && confirming && rest !== null && (
         <div className="flex min-w-0 flex-col gap-3 rounded-lg bg-zinc-50 p-3">
           <h3 className="text-sm font-semibold">{t(language, 'agrConfirmTitle')}</h3>
-          <Terms rows={rows({ ...draft, certificateName: draft.certificateName.trim() || draft.studentName, tuition: Number(draft.tuition), deposit: Number(draft.deposit), balance: rest })} />
+          <Terms rows={rows({ ...draft, courseName: course?.name ?? '', certificateName: draft.certificateName.trim() || draft.studentName, tuition: Number(draft.tuition), deposit: Number(draft.deposit), balance: rest })} />
+          {schedule}
           <p className="text-sm text-zinc-600">{t(language, 'agrConfirmNote')}</p>
           {live && <p className="text-sm font-medium text-amber-800">{t(language, 'agrReplaceNote')}</p>}
           {latest?.status === 'SIGNED' && <p className="text-sm font-medium text-amber-800">{t(language, 'agrKeepSignedNote')}</p>}
