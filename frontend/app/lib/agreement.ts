@@ -5,7 +5,7 @@ export interface AgreementDraft {
   studentName: string;
   studentEmail: string;
   certificateName: string;
-  courseName: string;
+  courseSlug: string;
   startDate: string;
   tuition: string;
   deposit: string;
@@ -47,12 +47,17 @@ export function balance(tuition: string, deposit: string): number | null {
 export function draftError(v: AgreementDraft, today: string): AgreementErrorCode | null {
   if (!v.studentName.trim()) return 'STUDENT_NAME';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.studentEmail.trim())) return 'STUDENT_EMAIL';
-  if (!v.courseName) return 'COURSE';
+  if (!v.courseSlug) return 'COURSE';
   if (!v.startDate || v.startDate <= today) return 'START_DATE';
   if (!(Number(v.tuition) > 0)) return 'TUITION';
   if (balance(v.tuition, v.deposit) === null) return 'DEPOSIT';
   if (!v.balanceDueDate || v.balanceDueDate < today || v.balanceDueDate > v.startDate) return 'BALANCE_DUE_DATE';
   return null;
+}
+
+/** The course list price offered as the tuition; empty when the website lists none. */
+export function listPrice(price: number | null | undefined): string {
+  return price == null ? '' : String(price);
 }
 
 export function usd(amount: number): string {

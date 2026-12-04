@@ -49,7 +49,8 @@ public class SignNowConnection {
     @Column(name = "last_error")
     private String lastError;
 
-    /** SignNow template of the enrollment agreement, see {@code AgreementTemplateService}. */
+    /** The fixed template of the first agreement version. No longer created; deleted from SignNow by the
+     * next test agreement. */
     @Column(name = "agreement_template_id")
     private String agreementTemplateId;
 

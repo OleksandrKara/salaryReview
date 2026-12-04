@@ -6,7 +6,7 @@ import com.salonreview.marketing.LeadFollowUpService;
 import com.salonreview.marketing.LeadFollowUpService.LeadView;
 import com.salonreview.service.UserPermissionService;
 import com.salonreview.service.UserPermissionService.LeadsScope;
-import com.salonreview.signnow.AgreementCourses;
+import com.salonreview.signnow.AgreementCourseCatalog;
 import com.salonreview.signnow.AgreementDocuments;
 import com.salonreview.signnow.AgreementException;
 import com.salonreview.signnow.AgreementService;
@@ -37,25 +37,29 @@ public class LeadAgreementsController {
     private final LeadFollowUpService leads;
     private final UserPermissionService permissions;
     private final CurrentBusinessContext business;
+    private final AgreementCourseCatalog catalog;
 
     public LeadAgreementsController(AgreementService agreements, AgreementDocuments documents,
                                     SignNowInviteUsageService usage, LeadFollowUpService leads,
-                                    UserPermissionService permissions, CurrentBusinessContext business) {
+                                    UserPermissionService permissions, CurrentBusinessContext business,
+                                    AgreementCourseCatalog catalog) {
         this.agreements = agreements;
         this.documents = documents;
         this.usage = usage;
         this.leads = leads;
         this.permissions = permissions;
         this.business = business;
+        this.catalog = catalog;
     }
 
     public record Defaults(String studentName, String studentEmail, BigDecimal deposit, LocalDate today,
                            int balanceDaysBeforeStart) {
     }
 
-    /** Everything the block on the lead card needs. {@code problem} says why nothing can be created. */
+    /** Everything the block on the lead card needs. {@code problem} says why nothing can be created.
+     * {@code courses} come from the website; {@code courseDate} is the day they were read. */
     public record Panel(String problem, SignNowInviteUsageService.Usage invites,
-                        List<AgreementCourses.Course> courses, Defaults defaults,
+                        List<AgreementCourseCatalog.Course> courses, LocalDate courseDate, Defaults defaults,
                         List<AgreementService.Agreement> agreements) {
     }
 
@@ -76,14 +80,19 @@ public class LeadAgreementsController {
     public Panel panel(@PathVariable long leadId, @AuthenticationPrincipal AppUserPrincipal me) {
         LeadView lead = lead(leadId, me);
         String problem = null;
+        List<AgreementCourseCatalog.Course> courses = List.of();
+        LocalDate courseDate = null;
         try {
-            documents.requireTemplate(business.id());
+            documents.requireConnected(business.id());
+            AgreementCourseCatalog.Catalog current = catalog.catalog();
+            courses = current.courses();
+            courseDate = LocalDate.ofInstant(current.fetchedAt(), java.time.ZoneId.of("America/Los_Angeles"));
         } catch (AgreementException e) {
             problem = e.code();
         }
         SignNowInviteUsageService.Usage invites = usage.usage(business.id());
         if (problem == null && invites.blocked()) problem = "LIMIT";
-        return new Panel(problem, invites, AgreementCourses.ALL,
+        return new Panel(problem, invites, courses, courseDate,
                 new Defaults(lead.name(), lead.email(), AgreementService.DEFAULT_DEPOSIT, agreements.today(),
                         AgreementService.BALANCE_DAYS_BEFORE_START),
                 agreements.list(business.id(), lead.id()));

@@ -53,18 +53,19 @@ public class AgreementService {
     private static final String COLUMNS = "id, business_id, lead_id, signnow_document_id, status, student_name, "
             + "student_email, certificate_name, course_name, start_date, tuition, deposit, balance_due_date, "
             + "signing_link, signed_at, signed_pdf IS NOT NULL AS has_pdf, webhook_token, webhook_secret_encrypted, "
-            + "webhook_subscription_ids, last_error, created_by, created_at, last_status_at";
+            + "webhook_subscription_ids, last_error, created_by, created_at, last_status_at, course_slug, "
+            + "course_snapshot_sha256, agreement_version, promo_consent";
 
-    /** What the form sends. Deposit and due date may be left out. */
-    public record Form(String studentName, String studentEmail, String certificateName, String courseName,
+    /** What the form sends. Tuition, deposit and due date may be left out. */
+    public record Form(String studentName, String studentEmail, String certificateName, String courseSlug,
                        LocalDate startDate, BigDecimal tuition, BigDecimal deposit, LocalDate balanceDueDate) {
     }
 
     /** A validated form with the calculated values. */
-    public record Terms(String studentName, String studentEmail, String certificateName, String courseName,
-                        LocalDate startDate, BigDecimal tuition, BigDecimal deposit, BigDecimal balance,
+    public record Terms(String studentName, String studentEmail, String certificateName, String courseSlug,
+                        String courseName, LocalDate startDate, BigDecimal tuition, BigDecimal deposit, BigDecimal balance,
                         LocalDate balanceDueDate) {
-        /** The text printed into each agreement field. */
+        /** The text of each agreement field that follows from the terms. */
         Map<String, String> fieldValues() {
             Map<String, String> v = new LinkedHashMap<>();
             v.put("student_name", studentName);
@@ -80,26 +81,39 @@ public class AgreementService {
         }
     }
 
+    /** The validated terms with the course they were made for, as it stands now. */
+    public record Draft(Terms terms, AgreementCourseCatalog.Snapshot course) {
+        /** Every value filled into the document. */
+        Map<String, String> documentValues() {
+            Map<String, String> v = terms.fieldValues();
+            v.put("course_snapshot_date", LONG_DATE.format(course.fetchedAt().atZone(ZONE)));
+            return v;
+        }
+    }
+
+    /** {@code promoConsent}: the optional photo and video checkbox of a signed agreement, {@code null}
+     * when unknown. */
     public record Agreement(long id, int version, String status, String studentName, String studentEmail,
-                            String certificateName, String courseName, LocalDate startDate, BigDecimal tuition,
+                            String certificateName, String courseSlug, String courseName, LocalDate startDate, BigDecimal tuition,
                             BigDecimal deposit, BigDecimal balance, LocalDate balanceDueDate, String signingLink,
                             Instant signedAt, boolean hasSignedPdf, String lastError, String createdBy,
-                            Instant createdAt, Instant lastStatusAt) {
+                            Instant createdAt, Instant lastStatusAt, Boolean promoConsent) {
     }
 
     private record Row(long id, long businessId, long leadId, String documentId, String status, Terms terms,
                        String signingLink, Instant signedAt, boolean hasPdf, String webhookToken,
                        String webhookSecretEncrypted, String subscriptionIds, String lastError, String createdBy,
-                       Instant createdAt, Instant lastStatusAt) {
+                       Instant createdAt, Instant lastStatusAt, String courseSha, String agreementVersion,
+                       Boolean promoConsent) {
         boolean open() {
             return "SENT".equals(status) || "VIEWED".equals(status);
         }
 
         Agreement view(int version) {
             return new Agreement(id, version, status, terms.studentName(), terms.studentEmail(),
-                    terms.certificateName(), terms.courseName(), terms.startDate(), terms.tuition(), terms.deposit(),
+                    terms.certificateName(), terms.courseSlug(), terms.courseName(), terms.startDate(), terms.tuition(), terms.deposit(),
                     terms.balance(), terms.balanceDueDate(), open() ? signingLink : null, signedAt, hasPdf, lastError,
-                    createdBy, createdAt, lastStatusAt);
+                    createdBy, createdAt, lastStatusAt, promoConsent);
         }
     }
 
@@ -107,7 +121,8 @@ public class AgreementService {
         BigDecimal tuition = rs.getBigDecimal("tuition");
         BigDecimal deposit = rs.getBigDecimal("deposit");
         Terms terms = new Terms(rs.getString("student_name"), rs.getString("student_email"),
-                rs.getString("certificate_name"), rs.getString("course_name"), rs.getDate("start_date").toLocalDate(),
+                rs.getString("certificate_name"), rs.getString("course_slug"), rs.getString("course_name"),
+                rs.getDate("start_date").toLocalDate(),
                 tuition, deposit, tuition.subtract(deposit), rs.getDate("balance_due_date").toLocalDate());
         Timestamp signed = rs.getTimestamp("signed_at");
         return new Row(rs.getLong("id"), rs.getLong("business_id"), rs.getLong("lead_id"),
@@ -115,7 +130,8 @@ public class AgreementService {
                 signed == null ? null : signed.toInstant(), rs.getBoolean("has_pdf"), rs.getString("webhook_token"),
                 rs.getString("webhook_secret_encrypted"), rs.getString("webhook_subscription_ids"),
                 rs.getString("last_error"), rs.getString("created_by"), rs.getTimestamp("created_at").toInstant(),
-                rs.getTimestamp("last_status_at").toInstant());
+                rs.getTimestamp("last_status_at").toInstant(), rs.getString("course_snapshot_sha256"),
+                rs.getString("agreement_version"), rs.getObject("promo_consent", Boolean.class));
     };
 
     private final JdbcTemplate jdbc;
@@ -124,25 +140,29 @@ public class AgreementService {
     private final SignNowInviteUsageService usage;
     private final SignNowConnectionRepository connections;
     private final SeoCredentialCipher cipher;
+    private final AgreementCourseCatalog catalog;
+    private final AgreementPdf pdf;
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
 
     @Autowired
     public AgreementService(JdbcTemplate jdbc, AgreementDocuments documents, SignNowClient client,
                             SignNowInviteUsageService usage, SignNowConnectionRepository connections,
-                            SeoCredentialCipher cipher) {
-        this(jdbc, documents, client, usage, connections, cipher, Clock.systemUTC());
+                            SeoCredentialCipher cipher, AgreementCourseCatalog catalog, AgreementPdf pdf) {
+        this(jdbc, documents, client, usage, connections, cipher, catalog, pdf, Clock.systemUTC());
     }
 
     AgreementService(JdbcTemplate jdbc, AgreementDocuments documents, SignNowClient client,
                      SignNowInviteUsageService usage, SignNowConnectionRepository connections,
-                     SeoCredentialCipher cipher, Clock clock) {
+                     SeoCredentialCipher cipher, AgreementCourseCatalog catalog, AgreementPdf pdf, Clock clock) {
         this.jdbc = jdbc;
         this.documents = documents;
         this.client = client;
         this.usage = usage;
         this.connections = connections;
         this.cipher = cipher;
+        this.catalog = catalog;
+        this.pdf = pdf;
         this.clock = clock;
     }
 
@@ -152,20 +172,29 @@ public class AgreementService {
 
     /** Validates the form and fills in the calculated values. */
     public Terms terms(Form form) {
+        return draft(form).terms();
+    }
+
+    /** {@link #terms} together with the course snapshot it was validated against. Fails when the
+     * course list on the website cannot be read. */
+    public Draft draft(Form form) {
         if (form == null) throw invalid("FORM", "The form is empty");
         String name = line(form.studentName(), 60, "STUDENT_NAME", "Enter the student's name (up to 60 characters)");
         String email = line(form.studentEmail(), 60, "STUDENT_EMAIL", "Enter the student's email (up to 60 characters)");
         if (!EMAIL.matcher(email).matches()) throw invalid("STUDENT_EMAIL", "The email address is not valid");
         String certificate = form.certificateName() == null || form.certificateName().isBlank() ? name
                 : line(form.certificateName(), 60, "CERTIFICATE_NAME", "The certificate name is too long");
-        AgreementCourses.Course course = AgreementCourses.byName(form.courseName())
-                .orElseThrow(() -> invalid("COURSE", "Choose a course"));
+        if (form.courseSlug() == null || form.courseSlug().isBlank()) throw invalid("COURSE", "Choose a course");
+        AgreementCourseCatalog.Snapshot snapshot = catalog.snapshot(catalog.catalog(), form.courseSlug());
+        AgreementCourseCatalog.Course course = snapshot.course();
         LocalDate today = today();
         LocalDate start = form.startDate();
         if (start == null || !start.isAfter(today) || start.isAfter(today.plusYears(2))) {
             throw invalid("START_DATE", "The start date must be in the future");
         }
-        BigDecimal tuition = amount(form.tuition() == null ? course.price() : form.tuition(), "TUITION");
+        BigDecimal price = form.tuition() == null ? course.price() : form.tuition();
+        if (price == null) throw invalid("TUITION", "Enter the tuition");
+        BigDecimal tuition = amount(price, "TUITION");
         if (tuition.signum() <= 0 || tuition.compareTo(MAX_TUITION) > 0) {
             throw invalid("TUITION", "Enter the tuition");
         }
@@ -176,8 +205,8 @@ public class AgreementService {
         if (due.isBefore(today) || due.isAfter(start)) {
             throw invalid("BALANCE_DUE_DATE", "The balance due date must be between today and the start date");
         }
-        return new Terms(name, email, certificate, course.name(), start, tuition, deposit, tuition.subtract(deposit),
-                due);
+        return new Draft(new Terms(name, email, certificate, course.slug(), course.name(), start, tuition, deposit,
+                tuition.subtract(deposit), due), snapshot);
     }
 
     static LocalDate defaultDueDate(LocalDate start, LocalDate today) {
@@ -204,22 +233,26 @@ public class AgreementService {
      * one; different values replace it with a new version.
      */
     public Agreement create(long businessId, long leadId, Form form, String by) {
-        Terms terms = terms(form);
-        String templateId = documents.requireTemplate(businessId);
+        Draft draft = draft(form);
+        Terms terms = draft.terms();
+        documents.requireConnected(businessId);
         Row latestSigned = rows("business_id = ? AND lead_id = ? AND status = 'SIGNED'", businessId, leadId)
                 .stream().findFirst().orElse(null);
         Row active = rows("business_id = ? AND lead_id = ? AND status IN ('DRAFT', 'SENT', 'VIEWED')", businessId,
                 leadId).stream().findFirst().orElse(null);
-        if (active == null && latestSigned != null && same(latestSigned.terms(), terms)) {
+        if (active == null && latestSigned != null && same(latestSigned, draft)) {
             throw new AgreementException(HttpStatus.CONFLICT, "ALREADY_SIGNED",
                     "An agreement with exactly these values is already signed");
         }
         if (active != null) {
             if ("DRAFT".equals(active.status())) throw busy();
-            if (same(active.terms(), terms)) return get(businessId, leadId, active.id());
+            if (same(active, draft)) return get(businessId, leadId, active.id());
         }
         if (usage.usage(businessId).blocked()) throw limit(businessId);
         SignNowConnectionService.Session session = documents.session(businessId);
+        // Made before anything is revoked: a course text that cannot be printed changes nothing.
+        Map<String, String> values = draft.documentValues();
+        AgreementPdf.Rendered rendered = pdf.render(values, draft.course());
         if (active != null) revoke(session, active, by, "Договор заменён новой версией");
 
         String token = randomHex();
@@ -229,21 +262,22 @@ public class AgreementService {
             id = jdbc.queryForObject("""
                     INSERT INTO agreements (business_id, lead_id, status, student_name, student_email,
                         certificate_name, course_name, start_date, tuition, deposit, balance_due_date,
-                        webhook_token, webhook_secret_encrypted, created_by, created_at, updated_at, last_status_at)
-                    VALUES (?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+                        webhook_token, webhook_secret_encrypted, created_by, created_at, updated_at, last_status_at,
+                        course_slug, course_snapshot, course_snapshot_sha256, agreement_version)
+                    VALUES (?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?) RETURNING id
                     """, Long.class, businessId, leadId, terms.studentName(), terms.studentEmail(),
                     terms.certificateName(), terms.courseName(), Date.valueOf(terms.startDate()), terms.tuition(),
                     terms.deposit(), Date.valueOf(terms.balanceDueDate()), token, cipher.encrypt(secret), by, now(),
-                    now(), now());
+                    now(), now(), terms.courseSlug(), draft.course().json(), draft.course().sha256(), pdf.version());
         } catch (DuplicateKeyException e) {
             throw busy();
         }
         AgreementDocuments.Created[] created = new AgreementDocuments.Created[1];
         try {
             usage.createWithinLimit(businessId, leadId, () -> {
-                created[0] = documents.createDocument(session, templateId,
+                created[0] = documents.createDocument(session, rendered,
                         "Enrollment Agreement - " + terms.studentName() + " - " + terms.startDate(),
-                        terms.fieldValues(), terms.studentName(),
+                        values, terms.studentName(),
                         documentId -> jdbc.update("UPDATE agreements SET signnow_document_id = ? WHERE id = ?",
                                 documentId, id));
                 return created[0].documentId();
@@ -386,10 +420,12 @@ public class AgreementService {
         if ("SIGNED".equals(state.status())) {
             byte[] pdf = client.downloadSigned(session.environment(), session.accessToken(), row.documentId());
             Instant signedAt = state.signedAt() != null ? state.signedAt() : clock.instant();
+            AgreementCheckboxes.Reading checkboxes = checkboxes(session, row.documentId(), document);
             int updated = jdbc.update("UPDATE agreements SET status = 'SIGNED', signed_at = ?, signed_pdf = ?, "
-                    + "audit_trail = ?, last_error = NULL, updated_at = ?, last_status_at = ? "
+                    + "audit_trail = ?, promo_consent = ?, checkbox_readout = ?, last_error = NULL, updated_at = ?, "
+                    + "last_status_at = ? "
                     + "WHERE id = ? AND status IN ('SENT', 'VIEWED')", Timestamp.from(signedAt), pdf,
-                    history.toString(), now(), now(), row.id());
+                    history.toString(), checkboxes.promoConsent(), checkboxes.raw(), now(), now(), row.id());
             if (updated > 0) {
                 event(row.businessId(), row.leadId(), "Договор подписан: " + row.terms().courseName(), "SignNow");
                 documents.unsubscribeQuietly(session, row.subscriptionIds());
@@ -412,6 +448,18 @@ public class AgreementService {
         return next;
     }
 
+    /** A signature is recorded even when the checkboxes cannot be read: the signed PDF shows them. */
+    private AgreementCheckboxes.Reading checkboxes(SignNowConnectionService.Session session, String documentId,
+                                                   JsonNode document) {
+        try {
+            return AgreementCheckboxes.read(document,
+                    client.fieldValues(session.environment(), session.accessToken(), documentId));
+        } catch (SignNowException e) {
+            log.warn("SignNow checkbox values of {} not read: {}", documentId, e.getMessage());
+            return new AgreementCheckboxes.Reading(null, null);
+        }
+    }
+
     private void event(long businessId, long leadId, String text, String by) {
         jdbc.update("INSERT INTO lead_events (lead_id, business_id, type, text, created_by) "
                 + "VALUES (?, ?, 'CONTRACT', ?, ?)", leadId, businessId, text, by);
@@ -427,8 +475,11 @@ public class AgreementService {
         return jdbc.query("SELECT " + COLUMNS + " FROM agreements WHERE " + where + order, ROW, args);
     }
 
-    private static boolean same(Terms a, Terms b) {
-        return a.fieldValues().equals(b.fieldValues());
+    /** Same terms, same wording and the same course text. A new day alone makes no new version. */
+    private boolean same(Row existing, Draft draft) {
+        return existing.terms().fieldValues().equals(draft.terms().fieldValues())
+                && draft.course().sha256().equals(existing.courseSha())
+                && pdf.version().equals(existing.agreementVersion());
     }
 
     private AgreementException limit(long businessId) {
