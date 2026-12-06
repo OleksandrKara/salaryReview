@@ -1301,6 +1301,8 @@ const STRINGS = {
   agrRetry: { EN: 'Try again', RU: 'Повторить' },
   agrCreate: { EN: 'Create agreement', RU: 'Создать договор' },
   agrNewVersion: { EN: 'Change terms (new version)', RU: 'Изменить условия (новая версия)' },
+  agrAnother: { EN: 'Add another agreement', RU: 'Ещё один договор' },
+  agrPick: { EN: 'Agreements of this student', RU: 'Договоры студента' },
   agrStudentName: { EN: 'Student name', RU: 'Имя студента' },
   agrStudentEmail: { EN: 'Student email', RU: 'Email студента' },
   agrCertificate: { EN: 'Name for the certificate', RU: 'Имя для сертификата' },
