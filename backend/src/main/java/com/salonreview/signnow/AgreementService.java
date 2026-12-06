@@ -214,12 +214,19 @@ public class AgreementService {
         return due.isBefore(today) ? today : due;
     }
 
-    /** Newest first, with version numbers counted from the lead's first agreement. */
+    /** Newest first, with version numbers counted from the first agreement of the same course and date. */
     public List<Agreement> list(long businessId, long leadId) {
         List<Row> rows = jdbc.query("SELECT " + COLUMNS + " FROM agreements WHERE business_id = ? AND lead_id = ? "
                 + "ORDER BY id DESC", ROW, businessId, leadId);
+        // Versions are counted per course and start date: the student's second agreement starts at version 1.
+        java.util.Map<String, Integer> perCourse = new java.util.HashMap<>();
+        for (Row r : rows) perCourse.merge(r.terms().courseSlug() + "|" + r.terms().startDate(), 1, Integer::sum);
         java.util.List<Agreement> out = new java.util.ArrayList<>();
-        for (int i = 0; i < rows.size(); i++) out.add(rows.get(i).view(rows.size() - i));
+        for (Row r : rows) {
+            String key = r.terms().courseSlug() + "|" + r.terms().startDate();
+            out.add(r.view(perCourse.get(key)));
+            perCourse.merge(key, -1, Integer::sum);
+        }
         return out;
     }
 
@@ -236,10 +243,14 @@ public class AgreementService {
         Draft draft = draft(form);
         Terms terms = draft.terms();
         documents.requireConnected(businessId);
-        Row latestSigned = rows("business_id = ? AND lead_id = ? AND status = 'SIGNED'", businessId, leadId)
-                .stream().findFirst().orElse(null);
-        Row active = rows("business_id = ? AND lead_id = ? AND status IN ('DRAFT', 'SENT', 'VIEWED')", businessId,
-                leadId).stream().findFirst().orElse(null);
+        // A student may have any number of agreements: another course or another start date is a separate
+        // agreement. Only the same course on the same date is a new version that replaces the unsigned one.
+        String slug = terms.courseSlug();
+        Date start = Date.valueOf(terms.startDate());
+        Row latestSigned = rows("business_id = ? AND lead_id = ? AND COALESCE(course_slug, '') = ? AND start_date = ? "
+                + "AND status = 'SIGNED'", businessId, leadId, slug, start).stream().findFirst().orElse(null);
+        Row active = rows("business_id = ? AND lead_id = ? AND COALESCE(course_slug, '') = ? AND start_date = ? "
+                + "AND status IN ('DRAFT', 'SENT', 'VIEWED')", businessId, leadId, slug, start).stream().findFirst().orElse(null);
         if (active == null && latestSigned != null && same(latestSigned, draft)) {
             throw new AgreementException(HttpStatus.CONFLICT, "ALREADY_SIGNED",
                     "An agreement with exactly these values is already signed");

@@ -227,6 +227,31 @@ class AgreementDatabaseTest {
     }
 
     @Test
+    @DisplayName("a second course of the same student is a separate live agreement; only the same course is replaced")
+    void twoCourses() {
+        AgreementService.Agreement brows = service.create(b, lead, form(), "anna");
+        AgreementService.Agreement glow = service.create(b, lead, form(FakeCatalog.BB_GLOW, "399"), "anna");
+
+        assertThat(glow.id()).isNotEqualTo(brows.id());
+        assertThat(glow.version()).isEqualTo(1);
+        assertThat(service.list(b, lead)).extracting(AgreementService.Agreement::status).containsExactly("SENT", "SENT");
+        assertThat(service.get(b, lead, brows.id()).signingLink()).isNotNull();
+        assertThat(signNow.deleted).isEmpty();
+        assertThat(invites()).isEqualTo(2);
+
+        // The same course on another date is one more agreement, not a new version.
+        AgreementService.Agreement later = service.create(b, lead, new AgreementService.Form("Jane Fake", "fake@example.com",
+                null, FakeCatalog.BROWS, START.plusDays(14), null, null, null), "anna");
+        assertThat(later.version()).isEqualTo(1);
+        assertThat(service.get(b, lead, brows.id()).status()).isEqualTo("SENT");
+
+        AgreementService.Agreement brows2 = service.create(b, lead, form(FakeCatalog.BROWS, "2170"), "anna");
+        assertThat(brows2.version()).isEqualTo(2);
+        assertThat(service.get(b, lead, brows.id()).status()).isEqualTo("VOIDED");
+        assertThat(service.get(b, lead, glow.id()).status()).isEqualTo("SENT");
+    }
+
+    @Test
     @DisplayName("same values return the same agreement; changed values void the old one and delete its document")
     void versions() {
         AgreementService.Agreement first = service.create(b, lead, form(), "anna");
@@ -400,9 +425,9 @@ class AgreementDatabaseTest {
         String orphan = signNow.newDocument(); // any existing document
         jdbc.update("""
                 INSERT INTO agreements (business_id, lead_id, signnow_document_id, status, student_name, student_email,
-                    certificate_name, course_name, start_date, tuition, deposit, balance_due_date, webhook_token, created_at)
-                VALUES (?, ?, ?, 'DRAFT', 'A', 'a@b.co', 'A', 'BB Glow', '2027-01-15', 399, 399, '2027-01-01', ?, ?::timestamptz)
-                """, b, lead, orphan, "stale-" + b, "2026-12-01T19:00:00Z");
+                    certificate_name, course_name, course_slug, start_date, tuition, deposit, balance_due_date, webhook_token, created_at)
+                VALUES (?, ?, ?, 'DRAFT', 'A', 'a@b.co', 'A', 'Brows', ?, '2027-01-15', 399, 399, '2027-01-01', ?, ?::timestamptz)
+                """, b, lead, orphan, FakeCatalog.BROWS, "stale-" + b, "2026-12-01T19:00:00Z");
         assertThatThrownBy(() -> service.create(b, lead, form(), "anna"))
                 .satisfies(e -> assertThat(code(e)).isEqualTo("BUSY"));
 

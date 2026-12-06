@@ -93,26 +93,42 @@ export default function AgreementPanel({ leadId, defaultName, language, isOwner,
 
   useEffect(() => { void load(); }, [load]);
 
-  const latest = panel?.agreements[0] ?? null;
-  const earlier = panel?.agreements.slice(1) ?? [];
+  // One student can have any number of agreements: each course and start date is its own line, newest first.
+  const groupKey = (a: Agreement) => `${a.courseSlug ?? a.courseName}|${a.startDate}`;
+  const groups: Agreement[][] = [];
+  for (const a of panel?.agreements ?? []) {
+    const g = groups.find((x) => groupKey(x[0]) === groupKey(a));
+    if (g) g.push(a); else groups.push([a]);
+  }
+  const [focus, setFocus] = useState<string | null>(null);
+  const [fresh, setFresh] = useState(false);
+  const shown = groups.find((g) => groupKey(g[0]) === focus) ?? groups[0] ?? [];
+  const latest = shown[0] ?? null;
+  const earlier = shown.slice(1);
+  // The newest agreement of the whole lead supplies the student's name and email for another agreement.
+  const newest = panel?.agreements[0] ?? null;
   const live = latest?.status === 'SENT' || latest?.status === 'VIEWED';
 
-  function openForm() {
+  function openForm(another = false) {
     if (!panel) return;
     const d = panel.defaults;
-    const name = latest?.studentName ?? defaultName ?? d.studentName ?? '';
-    const future = latest && latest.startDate > d.today;
+    // A new version starts from the agreement in view; another agreement starts empty for the same student.
+    const base = another ? null : latest;
+    const who = another ? newest : latest;
+    const name = who?.studentName ?? defaultName ?? d.studentName ?? '';
+    const future = base && base.startDate > d.today;
+    setFresh(another);
     setDraft({
       studentName: name,
-      studentEmail: latest?.studentEmail ?? d.studentEmail ?? '',
-      certificateName: latest && latest.certificateName !== latest.studentName ? latest.certificateName : '',
-      courseSlug: panel.courses.find((c) => c.slug === latest?.courseSlug || c.name === latest?.courseName)?.slug ?? '',
-      startDate: future ? latest.startDate : '',
-      tuition: latest ? String(latest.tuition) : '',
-      deposit: latest ? String(latest.deposit) : String(d.deposit),
-      balanceDueDate: future && latest.balanceDueDate >= d.today ? latest.balanceDueDate : '',
+      studentEmail: who?.studentEmail ?? d.studentEmail ?? '',
+      certificateName: who && who.certificateName !== who.studentName ? who.certificateName : '',
+      courseSlug: panel.courses.find((c) => c.slug === base?.courseSlug || c.name === base?.courseName)?.slug ?? '',
+      startDate: future ? base.startDate : '',
+      tuition: base ? String(base.tuition) : '',
+      deposit: base ? String(base.deposit) : String(d.deposit),
+      balanceDueDate: future && base.balanceDueDate >= d.today ? base.balanceDueDate : '',
     });
-    setTyped(latest ? { tuition: true, deposit: true, due: Boolean(future) } : {});
+    setTyped(base ? { tuition: true, deposit: true, due: Boolean(future) } : {});
     setConfirming(false);
     setRevoking(false);
     setError(null);
@@ -175,7 +191,7 @@ export default function AgreementPanel({ leadId, defaultName, language, isOwner,
     const done = await request('create', base, body(draft));
     // The list also shows what changed when creating failed halfway (an old version already revoked).
     await load();
-    if (done) { setDraft(null); setConfirming(false); onChanged(); }
+    if (done) { setDraft(null); setConfirming(false); setFocus(null); setFresh(false); onChanged(); }
   }
 
   async function check(a: Agreement) {
@@ -251,6 +267,18 @@ export default function AgreementPanel({ leadId, defaultName, language, isOwner,
         </div>
       )}
 
+      {groups.length > 0 && !draft && (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t(language, 'agrPick')}>
+          {groups.length > 1 && groups.map((g) => (
+            <button key={groupKey(g[0])} type="button" aria-pressed={g === shown}
+              className={`${secondary} ${g === shown ? 'bg-zinc-100 ring-zinc-400' : ''}`} onClick={() => setFocus(groupKey(g[0]))}>
+              {g[0].courseName} · {day(g[0].startDate, locale)}
+            </button>
+          ))}
+          {!panel?.problem && <button type="button" className={secondary} disabled={busy !== null} onClick={() => openForm(true)}>+ {t(language, 'agrAnother')}</button>}
+        </div>
+      )}
+
       {latest && !draft && (
         <>
           <Terms rows={rows(latest)} />
@@ -274,7 +302,7 @@ export default function AgreementPanel({ leadId, defaultName, language, isOwner,
                 {busy === 'check' && <Spinner className="h-4 w-4" />}{t(language, 'agrCheck')}
               </button>
             )}
-            {!panel?.problem && <button type="button" className={secondary} disabled={busy !== null} onClick={openForm}>{t(language, latest.status === 'VOIDED' ? 'agrCreate' : 'agrNewVersion')}</button>}
+            {!panel?.problem && <button type="button" className={secondary} disabled={busy !== null} onClick={() => openForm()}>{t(language, latest.status === 'VOIDED' ? 'agrCreate' : 'agrNewVersion')}</button>}
             {(live || latest.status === 'DECLINED' || latest.status === 'EXPIRED') && !revoking && (
               <button type="button" className={`${secondary} text-red-700 sm:ml-auto`} disabled={busy !== null} onClick={() => setRevoking(true)}>{t(language, 'agrRevoke')}</button>
             )}
@@ -292,7 +320,7 @@ export default function AgreementPanel({ leadId, defaultName, language, isOwner,
       )}
 
       {panel && !latest && !draft && (
-        <button type="button" className={`${primary} sm:self-start`} disabled={panel.problem !== null} onClick={openForm}>{t(language, 'agrCreate')}</button>
+        <button type="button" className={`${primary} sm:self-start`} disabled={panel.problem !== null} onClick={() => openForm()}>{t(language, 'agrCreate')}</button>
       )}
 
       {panel && draft && !confirming && (
@@ -349,8 +377,8 @@ export default function AgreementPanel({ leadId, defaultName, language, isOwner,
           <Terms rows={rows({ ...draft, courseName: course?.name ?? '', certificateName: draft.certificateName.trim() || draft.studentName, tuition: Number(draft.tuition), deposit: Number(draft.deposit), balance: rest })} />
           {schedule}
           <p className="text-sm text-zinc-600">{t(language, 'agrConfirmNote')}</p>
-          {live && <p className="text-sm font-medium text-amber-800">{t(language, 'agrReplaceNote')}</p>}
-          {latest?.status === 'SIGNED' && <p className="text-sm font-medium text-amber-800">{t(language, 'agrKeepSignedNote')}</p>}
+          {live && !fresh && <p className="text-sm font-medium text-amber-800">{t(language, 'agrReplaceNote')}</p>}
+          {latest?.status === 'SIGNED' && !fresh && <p className="text-sm font-medium text-amber-800">{t(language, 'agrKeepSignedNote')}</p>}
           {error && <p role="alert" className="break-words text-sm text-red-700">{errorText(language, error)}</p>}
           <div className="flex flex-col gap-2 sm:flex-row">
             <button type="button" className={primary} disabled={busy !== null} onClick={() => void create()}>
