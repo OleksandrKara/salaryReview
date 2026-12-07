@@ -896,6 +896,12 @@ public class LeadFollowUpService {
                            OR (?::text IS NOT NULL AND lower(email_address) = ?))
                     """, String.class, business.id(), phone, phone, email, email));
         }
+        // Square merged profiles: an id that is gone maps to the profile that survived, and the other ids of that
+        // profile (old ones on earlier payments) belong to the same person.
+        ids.addAll(jdbc.queryForList("SELECT current_id FROM square_customer_alias WHERE business_id = ? AND current_id IS NOT NULL "
+                + "AND old_id IN (" + marks(ids.size()) + ")", String.class, args(business.id(), List.copyOf(ids))));
+        ids.addAll(jdbc.queryForList("SELECT old_id FROM square_customer_alias WHERE business_id = ? "
+                + "AND current_id IN (" + marks(ids.size()) + ")", String.class, args(business.id(), List.copyOf(ids))));
         return List.copyOf(ids);
     }
 
@@ -1077,12 +1083,25 @@ public class LeadFollowUpService {
     Outlook outlookOf(LeadView lead) {
         List<String> customers = customerIds(lead);
         if (customers.isEmpty()) return null;
-        Outlook o = outlook(appointments(lead), spend(lead), payments(lead), Instant.now());
+        List<Payment> payments = payments(lead);
+        Outlook o = outlook(appointments(lead), spend(lead), payments, Instant.now());
         // Money "from this lead": only what was paid from the lead's first day on. A client who came back through an ad
         // after paying years ago must not bring the old payments with them (the lead card keeps the lifetime total).
+        // The exception is a deposit paid earlier toward the procedure the lead then booked: it already lowers what is
+        // left to collect, so it has to count as collected, or the money would be in neither number.
         Instant since = Instant.parse(lead.createdAt()).atZone(java.time.ZoneId.of(LEAD_TZ)).toLocalDate()
                 .atStartOfDay(java.time.ZoneId.of(LEAD_TZ)).toInstant();
-        return new Outlook(collectedSince(customers, since), o.upcoming(), o.estimate(), o.prepaid(), o.remaining(), o.partial());
+        java.math.BigDecimal collected = collectedSince(customers, since).add(prepaidBefore(o, payments, since));
+        return new Outlook(collected, o.upcoming(), o.estimate(), o.prepaid(), o.remaining(), o.partial());
+    }
+
+    /** The part of the prepaid amount that was paid before {@code since}. */
+    static java.math.BigDecimal prepaidBefore(Outlook o, List<Payment> payments, Instant since) {
+        java.math.BigDecimal zero = java.math.BigDecimal.ZERO;
+        if (o.prepaid().signum() <= 0) return zero;
+        java.math.BigDecimal fromSince = payments.stream().filter(p -> !Instant.parse(p.at()).isBefore(since))
+                .map(Payment::amount).reduce(zero, java.math.BigDecimal::add);
+        return o.prepaid().subtract(fromSince).max(zero);
     }
 
     /** The site's deposit flow (Book now, Book a procedure) writes this policy note on the booking it reserves. */
