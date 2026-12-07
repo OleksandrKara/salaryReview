@@ -129,6 +129,7 @@ const STRINGS = {
   navAutomationsTelegram: { EN: 'Telegram', RU: 'Telegram' },
   navSquareSettings: { EN: 'Square Connection', RU: 'Подключение Square' },
   navSeoSettings: { EN: 'SEO Monitoring', RU: 'SEO-мониторинг' },
+  navStripeSettings: { EN: 'Stripe', RU: 'Stripe' },
   navSignNowSettings: { EN: 'SignNow', RU: 'SignNow' },
   navTrackingSettings: { EN: 'Tracking Codes', RU: 'Коды отслеживания' },
   navBusinessSettings: { EN: 'Business Settings', RU: 'Настройки бизнеса' },

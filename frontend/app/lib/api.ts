@@ -36,6 +36,9 @@ import type {
   SeoConnectionUpdateRequest,
   SignNowAgreementSettings,
   AgreementReminderSettings,
+  StripeSettings,
+  StripeTestResult,
+  StripeMode,
   SignNowSettingsDto,
   SignNowSettingsUpdateRequest,
   SignNowTestResult,
@@ -300,6 +303,9 @@ export const api = {
     `/api/owner/settings/signnow/agreement/trial${course ? `?course=${encodeURIComponent(course)}` : ''}`, 'POST', {}),
   checkSignNowTrial: () =>
     proxyJson<SignNowAgreementSettings>(`/api/owner/settings/signnow/agreement/trial/check`, 'POST', {}),
+  updateStripeSettings: (body: { activeMode: StripeMode; testKey?: string; liveKey?: string }) =>
+    proxyJson<StripeSettings>(`/api/owner/settings/stripe`, 'PUT', body),
+  testStripeConnection: () => proxyJson<StripeTestResult>(`/api/owner/settings/stripe/test`, 'POST', {}),
   saveAgreementReminder: (body: AgreementReminderSettings) =>
     proxyJson<AgreementReminderSettings>(`/api/owner/settings/signnow/agreement/reminder`, 'PUT', body),
   deleteSignNowTrial: () => proxyDeleteJson<SignNowAgreementSettings>(`/api/owner/settings/signnow/agreement/trial`),
