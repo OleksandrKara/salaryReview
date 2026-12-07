@@ -2,10 +2,12 @@ package com.salonreview.web;
 
 import com.salonreview.config.CurrentBusinessContext;
 import com.salonreview.stripe.StripeConnectionService;
+import com.salonreview.stripe.StripeHistoryService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
 import java.util.Map;
 
 /** OWNER-only (under {@code /api/owner/**}): the Stripe keys of the calling business. Responses carry masks only. */
@@ -16,7 +18,11 @@ public class StripeSettingsController {
     private final StripeConnectionService service;
     private final CurrentBusinessContext business;
 
-    public StripeSettingsController(StripeConnectionService service, CurrentBusinessContext business) {
+    private final StripeHistoryService history;
+
+    public StripeSettingsController(StripeConnectionService service, CurrentBusinessContext business,
+                                    StripeHistoryService history) {
+        this.history = history;
         this.service = service;
         this.business = business;
     }
@@ -45,6 +51,17 @@ public class StripeSettingsController {
     public TestResponse test() {
         StripeConnectionService.CheckResult result = service.check(business.id());
         return new TestResponse(result, service.get(business.id()));
+    }
+
+    /** Reads past payments from Stripe (never writes there) into the lead timelines. */
+    @PostMapping("/import")
+    public StripeHistoryService.Report importHistory() {
+        return history.importHistory(business.id());
+    }
+
+    @GetMapping("/unmatched")
+    public List<StripeHistoryService.Unmatched> unmatched() {
+        return history.unmatched(business.id());
     }
 
     /** The reasons written in the service are for the owner and never contain a key. */
