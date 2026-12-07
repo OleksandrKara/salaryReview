@@ -3,6 +3,7 @@ package com.salonreview.web;
 import com.salonreview.config.CurrentBusinessContext;
 import com.salonreview.stripe.StripeConnectionService;
 import com.salonreview.stripe.StripeHistoryService;
+import com.salonreview.stripe.StripeReminderService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -19,9 +20,11 @@ public class StripeSettingsController {
     private final CurrentBusinessContext business;
 
     private final StripeHistoryService history;
+    private final StripeReminderService reminders;
 
     public StripeSettingsController(StripeConnectionService service, CurrentBusinessContext business,
-                                    StripeHistoryService history) {
+                                    StripeHistoryService history, StripeReminderService reminders) {
+        this.reminders = reminders;
         this.history = history;
         this.service = service;
         this.business = business;
@@ -79,6 +82,16 @@ public class StripeSettingsController {
     @PutMapping("/webhook")
     public StripeConnectionService.Webhook saveWebhook(@RequestBody WebhookRequest body) {
         return service.saveWebhook(business.id(), body.testSecret(), body.liveSecret());
+    }
+
+    @GetMapping("/reminder")
+    public StripeReminderService.Settings reminder() {
+        return reminders.get(business.id());
+    }
+
+    @PutMapping("/reminder")
+    public StripeReminderService.Settings saveReminder(@RequestBody StripeReminderService.Settings body) {
+        return reminders.save(business.id(), body);
     }
 
     /** The reasons written in the service are for the owner and never contain a key. */

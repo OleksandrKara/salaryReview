@@ -4,6 +4,7 @@ import PageHeader from '../../../components/PageHeader';
 import StripeSettingsForm from './StripeSettingsForm';
 import StripeHistory from './StripeHistory';
 import StripeWebhook from './StripeWebhook';
+import StripeReminder from './StripeReminder';
 
 // Owner-only. Connects this business's Stripe account for Academy payments. Keys are encrypted at rest
 // and never shown again, only their last 4 characters.
@@ -21,6 +22,7 @@ export default async function StripeSettingsPage() {
       </p>
       <StripeSettingsForm initialSettings={settings} />
       <StripeWebhook />
+      <StripeReminder />
       <StripeHistory />
     </main>
   );
