@@ -125,6 +125,14 @@ public class StripeHistoryService {
                 matchedCents += summed;
                 continue;
             }
+            // A payment of an invoice made from a lead card already has its entry on that card.
+            Long invoiced = invoiceLead(businessId, idOf(charge.path("invoice")));
+            if (invoiced != null) {
+                markSeen(businessId, invoiced, p);
+                matched++;
+                matchedCents += summed;
+                continue;
+            }
             Set<Long> candidates = people.match(p.emails(), p.phones());
             if (candidates.size() == 1) {
                 newEntries += addEntry(businessId, candidates.iterator().next(), p);
@@ -175,6 +183,19 @@ public class StripeHistoryService {
                 charge.path("amount_refunded").asLong(), charge.path("currency").asText("usd"),
                 description == null ? "payment" : description.length() > 200 ? description.substring(0, 200) : description,
                 Instant.ofEpochSecond(charge.path("created").asLong()), emails, phones, name);
+    }
+
+    private Long invoiceLead(long businessId, String stripeInvoiceId) {
+        if (stripeInvoiceId == null) return null;
+        return jdbc.query("SELECT lead_id FROM stripe_invoice WHERE business_id = ? AND stripe_invoice_id = ?",
+                rs -> rs.next() ? rs.getLong(1) : null, businessId, stripeInvoiceId);
+    }
+
+    private void markSeen(long businessId, long leadId, Payment p) {
+        jdbc.update("INSERT INTO stripe_payment_seen (business_id, stripe_id, lead_id, livemode, amount_cents, "
+                        + "refunded_cents, currency, description, paid_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                businessId, p.id(), leadId, p.livemode(), p.amount(), p.refunded(), p.currency(), p.description(),
+                Timestamp.from(p.paidAt()));
     }
 
     /** The entry is dated with the payment, so an import does not push old leads to the top of the list. */
