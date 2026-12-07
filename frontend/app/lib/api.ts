@@ -766,7 +766,7 @@ export const api = {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return ((await res.text()) ? await res.json() : null) as Margins | null;
   },
-  saveMargins: async (m: Pick<Margins, 'materialPerProcedure' | 'masterPct' | 'squarePct'>): Promise<Margins> => {
+  saveMargins: async (m: Pick<Margins, 'materialPerProcedure' | 'masterPct' | 'squarePct' | 'agencyMonthly'>): Promise<Margins> => {
     const res = await fetch('/api/margins', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(m) });
     if (!res.ok) throw new Error(await res.text() || `HTTP ${res.status}`);
     return res.json();

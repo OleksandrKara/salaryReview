@@ -26,9 +26,11 @@ import java.math.BigDecimal;
 public class MarginAssumptionsController {
 
     public record Margins(BigDecimal materialPerProcedure, BigDecimal masterPct, BigDecimal squarePct,
-                          String updatedBy, String updatedAt) {}
+                          BigDecimal agencyMonthly, String updatedBy, String updatedAt) {}
 
-    public record MarginsRequest(BigDecimal materialPerProcedure, BigDecimal masterPct, BigDecimal squarePct) {}
+    /** {@code agencyMonthly}: the Google Ads agency's fee per month; left out (null) means 0. */
+    public record MarginsRequest(BigDecimal materialPerProcedure, BigDecimal masterPct, BigDecimal squarePct,
+                                 BigDecimal agencyMonthly) {}
 
     private final JdbcTemplate jdbc;
     private final CurrentBusinessContext business;
@@ -46,21 +48,22 @@ public class MarginAssumptionsController {
     }
 
     private Margins current() {
-        var rows = jdbc.query("SELECT material_per_procedure, master_pct, square_pct, updated_by, updated_at "
+        var rows = jdbc.query("SELECT material_per_procedure, master_pct, square_pct, agency_monthly, updated_by, updated_at "
                         + "FROM margin_assumptions WHERE business_id = ?",
-                (rs, i) -> new Margins(rs.getBigDecimal(1), rs.getBigDecimal(2), rs.getBigDecimal(3), rs.getString(4),
-                        rs.getTimestamp(5).toInstant().toString()), business.id());
+                (rs, i) -> new Margins(rs.getBigDecimal(1), rs.getBigDecimal(2), rs.getBigDecimal(3), rs.getBigDecimal(4),
+                        rs.getString(5), rs.getTimestamp(6).toInstant().toString()), business.id());
         return rows.isEmpty() ? null : rows.get(0);
     }
 
     @PutMapping
     public ResponseEntity<Margins> put(@RequestBody MarginsRequest req, Authentication auth) {
         validate(req);
-        jdbc.update("INSERT INTO margin_assumptions (business_id, material_per_procedure, master_pct, square_pct, updated_by, updated_at) "
-                        + "VALUES (?, ?, ?, ?, ?, now()) ON CONFLICT (business_id) DO UPDATE SET "
+        jdbc.update("INSERT INTO margin_assumptions (business_id, material_per_procedure, master_pct, square_pct, agency_monthly, updated_by, updated_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, now()) ON CONFLICT (business_id) DO UPDATE SET "
                         + "material_per_procedure = EXCLUDED.material_per_procedure, master_pct = EXCLUDED.master_pct, "
-                        + "square_pct = EXCLUDED.square_pct, updated_by = EXCLUDED.updated_by, updated_at = now()",
+                        + "square_pct = EXCLUDED.square_pct, agency_monthly = EXCLUDED.agency_monthly, updated_by = EXCLUDED.updated_by, updated_at = now()",
                 business.id(), req.materialPerProcedure(), req.masterPct(), req.squarePct(),
+                req.agencyMonthly() == null ? BigDecimal.ZERO : req.agencyMonthly(),
                 auth == null ? null : auth.getName());
         return ResponseEntity.ok(current());
     }
@@ -77,6 +80,9 @@ public class MarginAssumptionsController {
         }
         if (r.materialPerProcedure().signum() < 0 || r.materialPerProcedure().compareTo(BigDecimal.valueOf(10000)) > 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "material cost must be between 0 and 10000");
+        }
+        if (r.agencyMonthly() != null && (r.agencyMonthly().signum() < 0 || r.agencyMonthly().compareTo(BigDecimal.valueOf(100000)) > 0)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "agency fee must be between 0 and 100000");
         }
         if (r.masterPct().signum() < 0 || r.squarePct().signum() < 0
                 || r.masterPct().add(r.squarePct()).compareTo(BigDecimal.valueOf(100)) >= 0) {

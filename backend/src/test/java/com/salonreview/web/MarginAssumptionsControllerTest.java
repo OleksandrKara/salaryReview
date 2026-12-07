@@ -11,7 +11,20 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class MarginAssumptionsControllerTest {
 
     private static MarginAssumptionsController.MarginsRequest req(String material, String master, String square) {
-        return new MarginAssumptionsController.MarginsRequest(new BigDecimal(material), new BigDecimal(master), new BigDecimal(square));
+        return new MarginAssumptionsController.MarginsRequest(new BigDecimal(material), new BigDecimal(master), new BigDecimal(square), null);
+    }
+
+    private static MarginAssumptionsController.MarginsRequest withAgency(String agency) {
+        return new MarginAssumptionsController.MarginsRequest(new BigDecimal("50"), new BigDecimal("45"), new BigDecimal("3"),
+                agency == null ? null : new BigDecimal(agency));
+    }
+
+    @Test
+    void agencyFeeIsOptionalAndBounded() {
+        assertDoesNotThrow(() -> MarginAssumptionsController.validate(withAgency(null)));
+        assertDoesNotThrow(() -> MarginAssumptionsController.validate(withAgency("700")));
+        assertThrows(ResponseStatusException.class, () -> MarginAssumptionsController.validate(withAgency("-1")));
+        assertThrows(ResponseStatusException.class, () -> MarginAssumptionsController.validate(withAgency("100001")));
     }
 
     @Test
