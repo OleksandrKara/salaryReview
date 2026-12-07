@@ -3083,6 +3083,16 @@ export interface StripeSettings {
   activeMode: StripeMode; testKeyMasked: string | null; liveKeyMasked: string | null; accountName: string | null;
   checkedMode: StripeMode | null; lastCheckedAt: string | null; lastError: string | null;
 }
+export interface StripeImportReport {
+  mode: StripeMode; payments: number; paymentsCents: number; matched: number; matchedCents: number; newEntries: number;
+  unmatched: number; unmatchedCents: number; ambiguous: number; failed: number; refunded: number; otherCurrency: number;
+  warnings: string[];
+}
+export interface StripeUnmatchedPayment {
+  stripeId: string; livemode: boolean; reason: 'NO_MATCH' | 'AMBIGUOUS' | 'NO_CONTACT'; email: string | null; phone: string | null;
+  payerName: string | null; amountCents: number; currency: string; description: string | null; paidAt: string;
+  candidateLeadIds: string | null;
+}
 export interface StripeTestResult {
   result: { ok: boolean; message: string; accountName: string | null; mode: StripeMode; permissions: { name: string; ok: boolean }[] };
   settings: StripeSettings;
