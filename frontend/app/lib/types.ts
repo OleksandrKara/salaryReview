@@ -3078,6 +3078,16 @@ export interface AgreementPanelDto {
   agreements: Agreement[];
 }
 
+export type StripeMode = 'TEST' | 'LIVE';
+export interface StripeSettings {
+  activeMode: StripeMode; testKeyMasked: string | null; liveKeyMasked: string | null; accountName: string | null;
+  checkedMode: StripeMode | null; lastCheckedAt: string | null; lastError: string | null;
+}
+export interface StripeTestResult {
+  result: { ok: boolean; message: string; accountName: string | null; mode: StripeMode; permissions: { name: string; ok: boolean }[] };
+  settings: StripeSettings;
+}
+
 /** The Telegram reminder for agreements that were sent and not signed; repeatHours 0 = remind once. */
 export interface AgreementReminderSettings { enabled: boolean; hours: number; repeatHours: number }
 
