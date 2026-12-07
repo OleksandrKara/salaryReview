@@ -46,12 +46,47 @@ function errorText(language: Language | null, f: Failure): string {
   return f.code === 'SIGNNOW' && f.detail ? `${text} ${f.detail}` : text;
 }
 
+/** "Dec 7, 2026 at 11:42 AM PST": the moment the student signed, in the salon's time zone. */
+function stamp(iso: string, language: Language | null): string {
+  const locale = language === 'RU' ? 'ru-RU' : 'en-US';
+  const opts = { timeZone: 'America/Los_Angeles' } as const;
+  const date = new Date(iso).toLocaleDateString(locale, { ...opts, month: 'short', day: 'numeric', year: 'numeric' });
+  const time = new Date(iso).toLocaleTimeString(locale, { ...opts, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+  return `${date} ${t(language, 'agrAtTime')} ${time}`;
+}
+
 function Badge({ agreement, language }: { agreement: Agreement | null; language: Language | null }) {
   const status = agreement?.status ?? 'NONE';
   const signed = agreement?.status === 'SIGNED' && agreement.signedAt
     ? ` ${new Date(agreement.signedAt).toLocaleDateString(language === 'RU' ? 'ru-RU' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Los_Angeles' })}`
     : '';
   return <span data-testid="agreement-status" className={`rounded-full px-2.5 py-1 text-xs font-semibold ${TONE[status]}`}>{t(language, `agrStatus_${status}`)}{signed}</span>;
+}
+
+const DOT: Record<AgreementStatus, string> = {
+  DRAFT: 'bg-zinc-400', SENT: 'bg-blue-500', VIEWED: 'bg-amber-500', SIGNED: 'bg-green-600',
+  DECLINED: 'bg-red-600', EXPIRED: 'bg-red-600', VOIDED: 'bg-zinc-400',
+};
+
+/** One agreement of the student: course and date, then whether and exactly when it was signed. */
+function AgreementCard({ agreement, selected, language, locale, onSelect }: {
+  agreement: Agreement; selected: boolean; language: Language | null; locale: string; onSelect: () => void;
+}) {
+  const signed = agreement.status === 'SIGNED';
+  return (
+    <button type="button" aria-pressed={selected} onClick={onSelect} data-testid="agreement-card"
+      className={`flex min-w-0 flex-col gap-1 rounded-lg px-3 py-2.5 text-left ring-1 ${selected ? 'bg-zinc-100 ring-zinc-500' : 'ring-zinc-300 hover:bg-zinc-50'}`}>
+      <span className="break-words text-sm font-medium text-zinc-900">{agreement.courseName} · {day(agreement.startDate, locale)}</span>
+      <span className={`flex items-start gap-2 text-xs ${signed ? 'font-medium text-green-800' : 'text-zinc-600'}`}>
+        <span aria-hidden className={`mt-1 h-2 w-2 shrink-0 rounded-full ${DOT[agreement.status]}`} />
+        <span className="min-w-0 break-words">
+          {signed && agreement.signedAt
+            ? `${t(language, 'agrStatus_SIGNED')} ${stamp(agreement.signedAt, language)}`
+            : t(language, `agrHint_${agreement.status}` as 'agrHint_SENT')}
+        </span>
+      </span>
+    </button>
+  );
 }
 
 function Terms({ rows }: { rows: [string, string][] }) {
@@ -268,20 +303,30 @@ export default function AgreementPanel({ leadId, defaultName, language, isOwner,
       )}
 
       {groups.length > 0 && !draft && (
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t(language, 'agrPick')}>
-          {groups.length > 1 && groups.map((g) => (
-            <button key={groupKey(g[0])} type="button" aria-pressed={g === shown}
-              className={`${secondary} ${g === shown ? 'bg-zinc-100 ring-zinc-400' : ''}`} onClick={() => setFocus(groupKey(g[0]))}>
-              {g[0].courseName} · {day(g[0].startDate, locale)}
-            </button>
-          ))}
-          {!panel?.problem && <button type="button" className={secondary} disabled={busy !== null} onClick={() => openForm(true)}>+ {t(language, 'agrAnother')}</button>}
+        <div className="flex flex-col gap-2" role="group" aria-label={t(language, 'agrPick')}>
+          {groups.length > 1 && (
+            <>
+              <p className="text-xs font-medium text-zinc-600" data-testid="agreement-summary">
+                {tf(language, 'agrSummary', { signed: groups.filter((g) => g[0].status === 'SIGNED').length, total: groups.length })}
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {groups.map((g) => (
+                  <AgreementCard key={groupKey(g[0])} agreement={g[0]} selected={g === shown} language={language} locale={locale}
+                    onSelect={() => setFocus(groupKey(g[0]))} />
+                ))}
+              </div>
+            </>
+          )}
+          {!panel?.problem && <button type="button" className={`${secondary} sm:self-start`} disabled={busy !== null} onClick={() => openForm(true)}>+ {t(language, 'agrAnother')}</button>}
         </div>
       )}
 
       {latest && !draft && (
         <>
           <Terms rows={rows(latest)} />
+          {latest.status === 'SIGNED' && latest.signedAt && (
+            <p className="text-sm font-medium text-green-800" data-testid="agreement-signed-at">{t(language, 'agrSignedOn')} {stamp(latest.signedAt, language)}</p>
+          )}
           {latest.status === 'SIGNED' && latest.courseSlug && (
             <p className="text-sm text-zinc-600" data-testid="agreement-promo">
               Promotional photos and video: {latest.promoConsent === null ? 'see the signed PDF' : latest.promoConsent ? 'agreed' : 'not agreed'}
