@@ -35,6 +35,7 @@ import type {
   SeoConnectionDto,
   SeoConnectionUpdateRequest,
   SignNowAgreementSettings,
+  AgreementReminderSettings,
   SignNowSettingsDto,
   SignNowSettingsUpdateRequest,
   SignNowTestResult,
@@ -299,6 +300,8 @@ export const api = {
     `/api/owner/settings/signnow/agreement/trial${course ? `?course=${encodeURIComponent(course)}` : ''}`, 'POST', {}),
   checkSignNowTrial: () =>
     proxyJson<SignNowAgreementSettings>(`/api/owner/settings/signnow/agreement/trial/check`, 'POST', {}),
+  saveAgreementReminder: (body: AgreementReminderSettings) =>
+    proxyJson<AgreementReminderSettings>(`/api/owner/settings/signnow/agreement/reminder`, 'PUT', body),
   deleteSignNowTrial: () => proxyDeleteJson<SignNowAgreementSettings>(`/api/owner/settings/signnow/agreement/trial`),
 
   // Site tracking config (owner): Microsoft Clarity project id per public site.
