@@ -138,6 +138,59 @@ public class StripeConnectionService {
         return get(businessId);
     }
 
+    /** What the webhook block of the settings page shows; secrets only as their last 4 characters. */
+    public record Webhook(String testSecretMasked, String liveSecretMasked, Instant lastEventAt) {
+    }
+
+    /** A signing secret of one business, for checking an incoming event. */
+    record WebhookSecret(long businessId, Mode mode, String secret) {
+    }
+
+    public Webhook webhook(long businessId) {
+        return jdbc.query("SELECT test_webhook_secret_encrypted, live_webhook_secret_encrypted, last_webhook_at "
+                        + "FROM stripe_connection WHERE business_id = ?",
+                rs -> {
+                    if (!rs.next()) return new Webhook(null, null, null);
+                    Timestamp at = rs.getTimestamp(3);
+                    return new Webhook(maskedOf(rs.getString(1)), maskedOf(rs.getString(2)),
+                            at == null ? null : at.toInstant());
+                }, businessId);
+    }
+
+    /** A blank field keeps the saved secret. */
+    public Webhook saveWebhook(long businessId, String testSecret, String liveSecret) {
+        String test = trimmed(testSecret);
+        String live = trimmed(liveSecret);
+        for (String secret : new String[]{test, live}) {
+            if (secret != null && !secret.startsWith("whsec_")) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The signing secret starts with whsec_");
+            }
+        }
+        int updated = jdbc.update("UPDATE stripe_connection SET "
+                        + "test_webhook_secret_encrypted = COALESCE(?, test_webhook_secret_encrypted), "
+                        + "live_webhook_secret_encrypted = COALESCE(?, live_webhook_secret_encrypted) WHERE business_id = ?",
+                test == null ? null : cipher.encrypt(test), live == null ? null : cipher.encrypt(live), businessId);
+        if (updated == 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "Save a Stripe key first");
+        return webhook(businessId);
+    }
+
+    List<WebhookSecret> webhookSecrets() {
+        List<WebhookSecret> out = new ArrayList<>();
+        jdbc.query("SELECT business_id, test_webhook_secret_encrypted, live_webhook_secret_encrypted FROM stripe_connection",
+                rs -> {
+                    for (Mode mode : Mode.values()) {
+                        String encrypted = rs.getString(mode == Mode.TEST ? 2 : 3);
+                        if (encrypted == null) continue;
+                        try {
+                            out.add(new WebhookSecret(rs.getLong(1), mode, cipher.decrypt(encrypted)));
+                        } catch (IllegalStateException ignored) {
+                            // unreadable with the current server key: the owner saves it again
+                        }
+                    }
+                });
+        return out;
+    }
+
     /** The decrypted key of the active mode, for the code that talks to Stripe; empty when none is saved. */
     public Optional<String> activeKey(long businessId) {
         return jdbc.query("SELECT active_mode, test_key_encrypted, live_key_encrypted FROM stripe_connection WHERE business_id = ?",

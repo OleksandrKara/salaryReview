@@ -102,6 +102,8 @@ public class SecurityConfig {
                         // SignNow document events: per-agreement token plus HMAC signature
                         // (SignNowWebhookController).
                         .requestMatchers(HttpMethod.POST, "/api/public/webhooks/signnow/*").permitAll()
+                        // Stripe events: the Stripe-Signature header is the check (StripeWebhookService).
+                        .requestMatchers(HttpMethod.POST, "/api/public/webhooks/stripe").permitAll()
                         // The checkout-review-request satisfaction email's rating links — same "harmless
                         // public redirect, own signature check" shape as /r/** above (see
                         // CheckoutReviewRatingController/CheckoutReviewRatingSigner). Both endpoints:

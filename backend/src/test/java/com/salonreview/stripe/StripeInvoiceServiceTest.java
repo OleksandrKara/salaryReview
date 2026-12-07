@@ -3,6 +3,7 @@ package com.salonreview.stripe;
 import com.salonreview.config.SeoCredentialCipher;
 import com.salonreview.domain.Business;
 import com.salonreview.repo.BusinessRepository;
+import com.salonreview.telegram.TelegramNotificationService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -22,6 +23,12 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 /** Invoices from the lead card against a fake Stripe. Today is Mar 1, 2027. */
 @SpringBootTest
@@ -40,6 +47,11 @@ class StripeInvoiceServiceTest {
     private StripeInvoiceService service;
     private long b;
     private long lead;
+    private static final Instant NOW = Instant.parse("2027-03-01T20:00:00Z");
+    private static final String SECRET = "whsec_" + "FakeForTestsOnly";
+    private final TelegramNotificationService telegram = mock(TelegramNotificationService.class);
+    private StripeHistoryService history;
+    private StripeWebhookService webhooks;
 
     @BeforeEach
     void setUp() {
@@ -47,7 +59,9 @@ class StripeInvoiceServiceTest {
         StripeApi api = new StripeApi(stripe.url());
         connections = new StripeConnectionService(jdbc, cipher, api);
         service = new StripeInvoiceService(jdbc, connections, api,
-                Clock.fixed(Instant.parse("2027-03-01T20:00:00Z"), ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC), telegram, "https://app.example");
+        history = new StripeHistoryService(jdbc, connections, api);
+        webhooks = new StripeWebhookService(jdbc, connections, service, history, api, Clock.fixed(NOW, ZoneOffset.UTC));
         b = businesses.save(Business.builder().name("Stripe").shortCode("si-" + System.nanoTime()).timezone("UTC").active(true).build()).getId();
         lead = jdbc.queryForObject("INSERT INTO lead_intake (business_id, channel, source, email, outcome) "
                 + "VALUES (?, 'Academy', 'test', 'test.stripe.student@example.com', 'CREATED') RETURNING id", Long.class, b);
@@ -196,5 +210,58 @@ class StripeInvoiceServiceTest {
         service.refresh(b, lead, second.id());
         assertThat(service.list(b, lead).get(0).status()).isEqualTo("PAID");
         assertThat(timeline()).filteredOn(t -> t.contains("оплачен")).hasSize(1);
+    }
+
+    private boolean deliver(String eventId, String type, String object, String secret, Instant signedAt) {
+        byte[] body = ("{\"id\":\"" + eventId + "\",\"livemode\":false,\"type\":\"" + type + "\",\"data\":{\"object\":"
+                + object + "}}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        String t = String.valueOf(signedAt.getEpochSecond());
+        return webhooks.receive(body, "t=" + t + ",v1=" + java.util.HexFormat.of().formatHex(StripeWebhookSignature.sign(secret, t, body)));
+    }
+
+    @Test
+    @DisplayName("webhook: wrong secret or old signature is refused; invoice.paid marks paid and alerts once")
+    void webhookPaid() {
+        connections.saveWebhook(b, SECRET, null);
+        service.create(b, lead, deposit("request-0001", false), "alex");
+        String paid = "{\"id\":\"in_1\",\"status\":\"paid\",\"status_transitions\":{\"paid_at\":1800000000}}";
+
+        assertThat(deliver("evt_1", "invoice.paid", paid, "whsec_" + "other", NOW)).isFalse();
+        assertThat(deliver("evt_1", "invoice.paid", paid, SECRET, NOW.minusSeconds(301))).isFalse();
+        assertThat(service.list(b, lead).get(0).status()).isEqualTo("OPEN");
+
+        assertThat(deliver("evt_1", "invoice.paid", paid, SECRET, NOW)).isTrue();
+        assertThat(deliver("evt_1", "invoice.paid", paid, SECRET, NOW)).isTrue();
+        assertThat(deliver("evt_2", "invoice.paid", paid, SECRET, NOW)).isTrue();
+
+        assertThat(service.list(b, lead).get(0).status()).isEqualTo("PAID");
+        assertThat(timeline()).filteredOn(t -> t.contains("оплачен")).hasSize(1);
+        verify(telegram, times(1)).sendHtmlAlert(eq(b), contains("Оплачено</b>: Test Student, $1,000, Basic Brows"),
+                any(), eq("https://app.example/admin/leads/" + lead + "?business=" + b));
+    }
+
+    @Test
+    @DisplayName("webhook: a refund of an invoice payment is written on the invoiced lead once")
+    void webhookRefund() {
+        connections.saveWebhook(b, SECRET, null);
+        service.create(b, lead, deposit("request-0001", false), "alex");
+        String charge = "{\"id\":\"ch_1\",\"status\":\"succeeded\",\"invoice\":\"in_1\",\"amount\":100000,"
+                + "\"amount_refunded\":40000,\"currency\":\"usd\",\"created\":1800000000,\"livemode\":false}";
+
+        deliver("evt_1", "charge.refunded", charge, SECRET, NOW);
+        deliver("evt_2", "charge.refunded", charge, SECRET, NOW);
+
+        assertThat(timeline()).filteredOn(t -> t.contains("возврат $400")).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("the 15 minute check finds a payment the webhook missed")
+    void pollFindsPayment() {
+        service.create(b, lead, deposit("request-0001", false), "alex");
+        stripe.invoices.get("in_1").status = "paid";
+
+        service.pollOpen();
+
+        assertThat(service.list(b, lead).get(0).status()).isEqualTo("PAID");
     }
 }

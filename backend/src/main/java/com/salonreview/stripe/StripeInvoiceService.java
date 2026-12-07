@@ -2,9 +2,11 @@ package com.salonreview.stripe;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.salonreview.telegram.TelegramNotificationService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -88,12 +90,20 @@ public class StripeInvoiceService {
     private final Clock clock;
     private final ObjectMapper json = new ObjectMapper();
 
+    private final TelegramNotificationService telegram;
+    private final String publicBaseUrl;
+
     @Autowired
-    public StripeInvoiceService(JdbcTemplate jdbc, StripeConnectionService connections, StripeApi api) {
-        this(jdbc, connections, api, Clock.systemUTC());
+    public StripeInvoiceService(JdbcTemplate jdbc, StripeConnectionService connections, StripeApi api,
+                                TelegramNotificationService telegram,
+                                @Value("${app.public-base-url}") String publicBaseUrl) {
+        this(jdbc, connections, api, Clock.systemUTC(), telegram, publicBaseUrl);
     }
 
-    StripeInvoiceService(JdbcTemplate jdbc, StripeConnectionService connections, StripeApi api, Clock clock) {
+    StripeInvoiceService(JdbcTemplate jdbc, StripeConnectionService connections, StripeApi api, Clock clock,
+                         TelegramNotificationService telegram, String publicBaseUrl) {
+        this.telegram = telegram;
+        this.publicBaseUrl = publicBaseUrl;
         this.jdbc = jdbc;
         this.connections = connections;
         this.api = api;
@@ -366,6 +376,69 @@ public class StripeInvoiceService {
 
     /** Runs once when an invoice turns paid. */
     private void paid(Row row) {
+        String test = row.invoice().livemode() ? "" : "[TEST] ";
+        telegram.sendHtmlAlert(row.businessId(), test + "💵 <b>Оплачено</b>: "
+                        + TelegramNotificationService.escapeHtml(row.invoice().studentName()) + ", "
+                        + StripeMoney.format(row.invoice().amountCents(), "usd") + ", "
+                        + TelegramNotificationService.escapeHtml(row.invoice().courseName()),
+                "Open lead", publicBaseUrl + "/admin/leads/" + row.leadId() + "?business=" + row.businessId());
+    }
+
+    /** An invoice event from a signed webhook. Invoices made outside the app are ignored. */
+    void webhook(long businessId, String type, JsonNode invoice) {
+        Row row = rows("business_id = ? AND stripe_invoice_id = ?", businessId, invoice.path("id").asText())
+                .stream().findFirst().orElse(null);
+        if (row == null || "CREATING".equals(row.invoice().status())) return;
+        if ("invoice.payment_failed".equals(type) && "open".equals(invoice.path("status").asText())) {
+            event(businessId, row.leadId(), row.invoice().livemode(), "оплата счёта не прошла: "
+                    + describe(row.invoice().kind(), row.invoice().courseName(), row.invoice().amountCents()), "Stripe");
+        }
+        if ("invoice.sent".equals(type)) {
+            jdbc.update("UPDATE stripe_invoice SET sent_at = ?, last_error = NULL WHERE id = ? AND sent_at IS NULL",
+                    now(), row.invoice().id());
+        }
+        apply(row, invoice);
+    }
+
+    /** The safety net behind the webhook: every open invoice is read from Stripe, and half-made ones are cleared. */
+    public void pollOpen() {
+        List<Row> stale = rows("status = 'CREATING' AND created_at < ?",
+                Timestamp.from(clock.instant().minusSeconds(900)));
+        for (Row row : stale) {
+            try {
+                finishStale(row);
+            } catch (RuntimeException e) {
+                log.warn("Half-made Stripe invoice {} not cleared: {}", row.invoice().id(), e.getMessage());
+            }
+        }
+        for (Row row : rows("status = 'OPEN' ORDER BY business_id, id")) {
+            try {
+                sync(readKey(row.businessId(), row), row);
+            } catch (StripeInvoiceException e) {
+                if (!"OTHER_MODE".equals(e.code())) {
+                    log.warn("Stripe status check failed for invoice {}: {}", row.invoice().id(), e.getMessage());
+                }
+            } catch (RuntimeException e) {
+                log.warn("Stripe status check failed for invoice {}: {}", row.invoice().id(), e.toString());
+            }
+        }
+    }
+
+    /** A creation that stopped halfway: a draft is deleted; one that was already finalized is kept as open. */
+    private void finishStale(Row row) {
+        if (row.stripeId() != null) {
+            String key = readKey(row.businessId(), row);
+            JsonNode invoice = ok(api.get(key, "/v1/invoices/" + row.stripeId()), "read the invoice");
+            if (!"draft".equals(invoice.path("status").asText())) {
+                jdbc.update("UPDATE stripe_invoice SET status = 'OPEN', hosted_url = ?, last_error = ? WHERE id = ?",
+                        textOrNull(invoice.path("hosted_invoice_url")), "Check that the student got the email",
+                        row.invoice().id());
+                return;
+            }
+            discard(key, row.invoice().id(), row.stripeId());
+            return;
+        }
+        jdbc.update("DELETE FROM stripe_invoice WHERE id = ? AND status = 'CREATING'", row.invoice().id());
     }
 
     private String writeKey(long businessId) {
