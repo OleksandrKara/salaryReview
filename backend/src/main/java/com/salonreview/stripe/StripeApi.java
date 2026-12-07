@@ -8,7 +8,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /** The Stripe REST API over plain HTTP, only what the app needs. The key is sent as a bearer token and never logged. */
 @Component
@@ -25,9 +29,51 @@ public class StripeApi {
     }
 
     public Response get(String key, String path) {
+        return send(request(key, path).GET());
+    }
+
+    /** A change in Stripe. Test keys only: see {@link #requireTestKey}. */
+    public Response post(String key, String path, Map<String, String> form, String idempotencyKey) {
+        requireTestKey(key);
+        String body = form.entrySet().stream()
+                .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "="
+                        + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
+                .collect(Collectors.joining("&"));
+        HttpRequest.Builder request = request(key, path).header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(body));
+        if (idempotencyKey != null) request.header("Idempotency-Key", idempotencyKey);
+        return send(request);
+    }
+
+    public Response delete(String key, String path) {
+        requireTestKey(key);
+        return send(request(key, path).DELETE());
+    }
+
+    /**
+     * The one gate for everything that changes Stripe data: a live key may only read. Turning on live invoices is the
+     * owner's decision after testing, and is done by changing this method.
+     */
+    static void requireTestKey(String key) {
+        if (StripeConnectionService.modeOf(key).orElse(null) != StripeConnectionService.Mode.TEST) {
+            throw new LiveWriteRefusedException();
+        }
+    }
+
+    public static class LiveWriteRefusedException extends RuntimeException {
+        LiveWriteRefusedException() {
+            super("Live invoices are switched off. Use test mode.");
+        }
+    }
+
+    private HttpRequest.Builder request(String key, String path) {
+        return HttpRequest.newBuilder(URI.create(baseUrl + path)).timeout(Duration.ofSeconds(20))
+                .header("Authorization", "Bearer " + key).header("Stripe-Version", "2024-06-20");
+    }
+
+    private Response send(HttpRequest.Builder builder) {
         try {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + path)).timeout(Duration.ofSeconds(15))
-                    .header("Authorization", "Bearer " + key).header("Stripe-Version", "2024-06-20").GET().build();
+            HttpRequest request = builder.build();
             HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
             return new Response(response.statusCode(), response.body());
         } catch (IOException e) {

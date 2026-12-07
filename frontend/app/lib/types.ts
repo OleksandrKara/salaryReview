@@ -3093,6 +3093,24 @@ export interface StripeUnmatchedPayment {
   payerName: string | null; amountCents: number; currency: string; description: string | null; paidAt: string;
   candidateLeadIds: string | null;
 }
+export type InvoiceKind = 'DEPOSIT' | 'BALANCE' | 'CUSTOM';
+export interface LeadInvoice {
+  id: number; agreementId: number | null; livemode: boolean; kind: InvoiceKind;
+  status: 'CREATING' | 'OPEN' | 'PAID' | 'VOID' | 'UNCOLLECTIBLE'; studentName: string; studentEmail: string;
+  courseName: string; amountCents: number; discountCents: number; hostedUrl: string | null; dueDate: string;
+  overdue: boolean; sentAt: string | null; paidAt: string | null; paymentMethods: string; lastError: string | null;
+  createdBy: string | null; createdAt: string;
+}
+export interface InvoicePanelDto {
+  blocked: 'NO_KEY' | 'LIVE' | null; mode: StripeMode; paymentMethods: string[];
+  defaults: { studentName: string | null; studentEmail: string | null; deposit: number; today: string; balanceDaysBeforeStart: number; depositDaysToPay: number };
+  courses: AgreementCourse[]; agreements: Agreement[]; invoices: LeadInvoice[];
+}
+export interface InvoicePreview {
+  kind: InvoiceKind; studentName: string; studentEmail: string; courseName: string;
+  lines: { description: string; amountCents: number }[]; discountCents: number; totalCents: number; dueDate: string;
+  paymentMethods: string[]; mode: StripeMode; blocked: 'NO_KEY' | 'LIVE' | null; duplicate: LeadInvoice | null;
+}
 export interface StripeTestResult {
   result: { ok: boolean; message: string; accountName: string | null; mode: StripeMode; permissions: { name: string; ok: boolean }[] };
   settings: StripeSettings;

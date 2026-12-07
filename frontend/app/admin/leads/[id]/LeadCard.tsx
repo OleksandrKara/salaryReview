@@ -5,6 +5,7 @@ import FlagIcon from '../FlagIcon';
 import Link from 'next/link';
 import { useRef, useState } from 'react';
 import AgreementPanel from './AgreementPanel';
+import InvoicePanel from './InvoicePanel';
 import { t, tf } from '../../../lib/i18n';
 import VipIcon from '../../messages/VipIcon';
 import SmsConsentIcon from '../../messages/SmsConsentIcon';
@@ -449,6 +450,9 @@ export default function LeadCard({ initial, language = null, stopFunnel = null, 
       )}
       {lead.academy && (
         <AgreementPanel leadId={lead.id} defaultName={data.nameInfo?.name ?? lead.name} language={language} isOwner={isOwner} onChanged={reload} />
+      )}
+      {lead.academy && (
+        <InvoicePanel leadId={lead.id} defaultName={data.nameInfo?.name ?? lead.name} isOwner={isOwner} onChanged={reload} />
       )}
 
       <ReminderSheet
