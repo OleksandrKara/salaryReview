@@ -16,6 +16,8 @@ const usd2 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD'
 const num = (n: number) => n.toLocaleString('en-US');
 const dash = '-';
 
+/** "38% of conversions", or nothing when there are none. */
+const convShare = (n: number, total: number) => (total > 0 ? `${Math.round((n / total) * 100)}% of conversions` : 'no conversions yet');
 const perUnit = (spend: number, n: number) => (n > 0 ? usd2.format(spend / n) : dash);
 
 export default function GooglePpcView({ initialSelection, initialData, initialLeads, initialMoney, initialMargins, timeZone, isOwner = false }: { initialSelection: PeriodSelection; initialData: GooglePpcData | null; initialLeads: AdLeadRow[]; initialMoney: AdLeadMoney | null; initialMargins: Margins | null; timeZone?: string; isOwner?: boolean }) {
@@ -70,7 +72,7 @@ export default function GooglePpcView({ initialSelection, initialData, initialLe
         </p>
       ) : (
         <div className={`space-y-6 transition-opacity ${loading ? 'opacity-50' : ''}`} aria-busy={loading}>
-          <Kpis data={data} margins={margins} onMargins={setMargins} money={money} leads={leads} />
+          <Kpis data={data} margins={margins} onMargins={setMargins} money={money} leads={leads} periodDays={periodDays(periodToBounds(selection, timeZone))} />
           <Campaigns data={data} money={money} />
           <Pages data={data} money={money} />
           <Leads leads={leads} timeZone={timeZone} isOwner={isOwner} />
@@ -127,7 +129,7 @@ function Kpi({ label, value, sub, className = '' }: { label: string; value: stri
   );
 }
 
-function Kpis({ data, margins, onMargins, money, leads }: { data: GooglePpcData; margins: Margins | null; onMargins: (m: Margins | null) => void; money: AdLeadMoney | null; leads: AdLeadRow[] }) {
+function Kpis({ data, margins, onMargins, money, leads, periodDays }: { periodDays: number; data: GooglePpcData; margins: Margins | null; onMargins: (m: Margins | null) => void; money: AdLeadMoney | null; leads: AdLeadRow[] }) {
   const r = data.results;
   // One source of truth for revenue: what this period's Google Ads leads have paid since they came in, the same
   // number as Collected above. Falls back to the contact-capture figure only when the money block failed to load.
@@ -138,8 +140,11 @@ function Kpis({ data, margins, onMargins, money, leads }: { data: GooglePpcData;
   const roas = data.spend > 0 ? revenue / data.spend : null;
   // Collected plus the balances still to pay on procedures these leads already booked (one more procedure of materials each).
   const left = money ? money.periodLeft : 0;
+  // Every kind of conversion comes from the same ad spend, so spend divided by one kind is misleading: show each kind's share of the
+  // total instead, and the cost of one conversion once, for the total.
+  const convAll = r.smsReceived + r.ringostatCalls + r.consultations + r.forms + (money ? money.siteDeposits : 0);
   const romiAhead = margins
-    ? romiPercent(revenue + left, data.spend, r.deposits + (money ? money.periodLeftLeads : 0), margins)
+    ? romiPercent(revenue + left, data.spend, r.deposits + (money ? money.periodLeftLeads : 0), margins, periodDays)
     : data.spend > 0 ? ((revenue + left - data.spend) / data.spend) * 100 : null;
   return (
     <section aria-label="Google Ads results">
@@ -156,12 +161,14 @@ function Kpis({ data, margins, onMargins, money, leads }: { data: GooglePpcData;
           className="col-span-2 lg:col-span-1"
           label="ROMI with left to collect"
           value={romiAhead === null ? dash : `${romiAhead.toFixed(0)}%`}
-          sub={`${usd0.format(revenue)} collected + ${usd0.format(left)} left to collect, minus spend${margins ? ' and costs (materials, master, Square fees; approx.)' : '. Set cost assumptions below to include costs'}`}
+          sub={`${usd0.format(revenue)} collected + ${usd0.format(left)} left to collect, minus spend${margins ? ' and costs (materials, master, Square fees, agency fee; approx.)' + (margins.agencyMonthly > 0 && periodDays === 0 ? ', the agency fee needs a dated period' : '') : '. Set cost assumptions below to include costs'}`}
         />
       </div>
       <div className="mt-3 rounded-xl bg-white p-3 ring-1 ring-zinc-200 sm:p-4">
         <h2 className="text-sm font-semibold text-zinc-900">Conversions</h2>
         <p className="mt-0.5 text-xs text-zinc-500">Each conversion with the event that fires it. Google Ads shows its own count of the same event, to check against.</p>
+        <p className="mt-1 text-sm text-zinc-900"><span className="font-semibold tabular-nums">{num(convAll)}</span> conversions in total, <span className="font-semibold tabular-nums">{perUnit(data.spend, convAll)}</span> of spend per conversion
+          <span className="text-xs text-zinc-500"> (all spend divided by every kind below except the secondary ones)</span></p>
         <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-7">
           {CONVERSION_EVENTS.map((e) => {
             const ours = e.key === 'sms' ? r.smsReceived : e.key === 'smsTaps' ? r.smsTaps : e.key === 'calls' ? r.callTaps : e.key === 'ringostat' ? r.ringostatCalls
@@ -172,7 +179,7 @@ function Kpis({ data, margins, onMargins, money, leads }: { data: GooglePpcData;
               <div key={e.key} className="flex min-w-0 flex-col rounded-lg bg-zinc-50 p-3 ring-1 ring-zinc-200" title={e.what}>
                 <dt className="flex items-baseline justify-between gap-2 text-xs font-semibold text-zinc-800">{e.label}{e.secondary && <span className="text-[10px] font-normal uppercase tracking-wide text-zinc-400">secondary</span>}</dt>
                 <dd className="mt-1 text-2xl font-semibold tabular-nums text-zinc-900">{ours === null ? dash : num(ours)}</dd>
-                <dd className="text-xs text-zinc-500">{ours === null ? 'Not loaded' : e.secondary ? 'not in the total' : `${perUnit(data.spend, ours)} each`}</dd>
+                <dd className="text-xs text-zinc-500">{ours === null ? 'Not loaded' : e.secondary ? 'not in the total' : convShare(ours, convAll)}</dd>
                 <dd className="mt-2"><code className="break-all rounded bg-white px-1.5 py-0.5 text-[11px] text-zinc-700 ring-1 ring-zinc-200">{e.event}</code></dd>
                 <dd className={`mt-1 text-[11px] leading-snug ${google === undefined ? 'text-zinc-400' : same ? 'text-emerald-700' : 'text-amber-700'}`}>
                   Google Ads: {google === undefined ? 'no data' : num(Math.round(google))}{same ? ' (matches)' : ''}
@@ -198,22 +205,30 @@ function Kpis({ data, margins, onMargins, money, leads }: { data: GooglePpcData;
 }
 
 /** Light, open editor for the rough costs behind ROMI: anyone can change or clear them at any time. */
+/** Days in a period given as YYYY-MM-DD bounds, both included. */
+function periodDays(b: { from?: string; to?: string }): number {
+  if (!b.from || !b.to) return 0;
+  const ms = Date.parse(`${b.to}T00:00:00Z`) - Date.parse(`${b.from}T00:00:00Z`);
+  return Number.isFinite(ms) ? Math.max(1, Math.round(ms / 86400000) + 1) : 0;
+}
+
 function MarginsEditor({ margins, onChange }: { margins: Margins | null; onChange: (m: Margins | null) => void }) {
   const [open, setOpen] = useState(false);
   const [material, setMaterial] = useState(String(margins?.materialPerProcedure ?? 50));
   const [master, setMaster] = useState(String(margins?.masterPct ?? 45));
   const [square, setSquare] = useState(String(margins?.squarePct ?? 3));
+  const [agency, setAgency] = useState(String(margins?.agencyMonthly ?? 700));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const m = Number(material), a = Number(master), q = Number(square);
-  const valid = [m, a, q].every((n) => Number.isFinite(n) && n >= 0) && a + q < 100 && m <= 10000 && material !== '' && master !== '' && square !== '';
+  const m = Number(material), a = Number(master), q = Number(square), g = Number(agency);
+  const valid = [m, a, q, g].every((n) => Number.isFinite(n) && n >= 0) && a + q < 100 && m <= 10000 && g <= 100000 && material !== '' && master !== '' && square !== '' && agency !== '';
 
   async function save() {
     setBusy(true);
     setError(null);
     try {
-      onChange(await api.saveMargins({ materialPerProcedure: m, masterPct: a, squarePct: q }));
+      onChange(await api.saveMargins({ materialPerProcedure: m, masterPct: a, squarePct: q, agencyMonthly: g }));
       setOpen(false);
     } catch {
       setError('Could not save. Check the numbers and try again.');
@@ -237,7 +252,7 @@ function MarginsEditor({ margins, onChange }: { margins: Margins | null; onChang
   }
 
   const summary = margins
-    ? `Materials ${usd0.format(margins.materialPerProcedure)} per procedure, master ${margins.masterPct}%, Square ${margins.squarePct}%`
+    ? `Materials ${usd0.format(margins.materialPerProcedure)} per procedure, master ${margins.masterPct}%, Square ${margins.squarePct}%, agency ${usd0.format(margins.agencyMonthly)} per month`
     : 'No cost assumptions set';
   const field = 'mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-base text-zinc-900 sm:text-sm';
 
@@ -251,7 +266,7 @@ function MarginsEditor({ margins, onChange }: { margins: Margins | null; onChang
       </div>
       {open && (
         <div className="mt-3 space-y-3">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <label className="block text-xs text-zinc-600" htmlFor="margin-material">Materials per procedure ($)
               <input id="margin-material" inputMode="decimal" value={material} onChange={(e) => setMaterial(e.target.value)} className={field} />
             </label>
@@ -261,9 +276,12 @@ function MarginsEditor({ margins, onChange }: { margins: Margins | null; onChang
             <label className="block text-xs text-zinc-600" htmlFor="margin-square">Square fee (% of revenue)
               <input id="margin-square" inputMode="decimal" value={square} onChange={(e) => setSquare(e.target.value)} className={field} />
             </label>
+            <label className="block text-xs text-zinc-600" htmlFor="margin-agency">Google Ads agency fee ($ per month)
+              <input id="margin-agency" inputMode="decimal" value={agency} onChange={(e) => setAgency(e.target.value)} className={field} />
+            </label>
           </div>
           <p className="text-zinc-500">
-            Rough numbers. Materials are counted once per customer who paid a deposit. Rent, insurance and other overhead are not included.
+            Rough numbers. Materials are counted once per customer who paid a deposit. The agency fee is spread over the days of the period. Rent, insurance and other overhead are not included.
             {margins?.updatedBy ? ` Last changed by ${margins.updatedBy}.` : ''}
           </p>
           {error && <p role="alert" className="text-red-700">{error}</p>}
