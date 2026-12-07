@@ -3078,6 +3078,9 @@ export interface AgreementPanelDto {
   agreements: Agreement[];
 }
 
+/** The Telegram reminder for agreements that were sent and not signed; repeatHours 0 = remind once. */
+export interface AgreementReminderSettings { enabled: boolean; hours: number; repeatHours: number }
+
 export interface SignNowAgreementSettings {
   connected: boolean;
   courses: { slug: string; name: string }[];

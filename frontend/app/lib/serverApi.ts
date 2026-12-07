@@ -15,6 +15,7 @@ import type {
   SquareConnectionDto,
   SeoConnectionDto,
   SignNowAgreementSettings,
+  AgreementReminderSettings,
   SignNowSettingsDto,
   SeoOverviewDto,
   AiVisibilityOverview,
@@ -229,6 +230,7 @@ export const serverApi = {
   getSeoConnection: () => serverFetch<SeoConnectionDto>(`/api/owner/settings/seo`),
 
   getSignNowSettings: () => serverFetch<SignNowSettingsDto>(`/api/owner/settings/signnow`),
+  getAgreementReminder: () => serverFetch<AgreementReminderSettings>(`/api/owner/settings/signnow/agreement/reminder`),
   getSignNowAgreementSettings: () => serverFetch<SignNowAgreementSettings>(`/api/owner/settings/signnow/agreement`),
 
   getTrackingConfig: () => serverFetch<TrackingSiteDto[]>(`/api/owner/settings/tracking`),

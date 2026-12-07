@@ -4,6 +4,7 @@ import com.salonreview.config.CurrentBusinessContext;
 import com.salonreview.signnow.AgreementCourseCatalog;
 import com.salonreview.signnow.AgreementDocuments;
 import com.salonreview.signnow.AgreementException;
+import com.salonreview.signnow.AgreementReminderService;
 import com.salonreview.signnow.AgreementTrialService;
 import com.salonreview.signnow.SignNowException;
 import com.salonreview.signnow.SignNowInviteUsageService;
@@ -26,10 +27,12 @@ public class SignNowAgreementSettingsController {
     private final AgreementTrialService trials;
     private final SignNowInviteUsageService usage;
     private final CurrentBusinessContext business;
+    private final AgreementReminderService reminders;
 
     public SignNowAgreementSettingsController(AgreementCourseCatalog catalog, AgreementDocuments documents,
                                               AgreementTrialService trials, SignNowInviteUsageService usage,
-                                              CurrentBusinessContext business) {
+                                              CurrentBusinessContext business, AgreementReminderService reminders) {
+        this.reminders = reminders;
         this.catalog = catalog;
         this.documents = documents;
         this.trials = trials;
@@ -56,6 +59,17 @@ public class SignNowAgreementSettingsController {
         }
         return new AgreementSettings(documents.connected(business.id()), courses, catalogProblem,
                 usage.usage(business.id()), trials.get(business.id()));
+    }
+
+    /** The Telegram reminder for agreements that were sent and not signed. */
+    @GetMapping("/reminder")
+    public AgreementReminderService.Settings reminder() {
+        return reminders.get(business.id());
+    }
+
+    @PutMapping("/reminder")
+    public AgreementReminderService.Settings saveReminder(@RequestBody AgreementReminderService.Settings body) {
+        return reminders.save(business.id(), body);
     }
 
     @PostMapping("/trial")
