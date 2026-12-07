@@ -57,7 +57,7 @@ public class StripeInvoiceService {
     public record Form(Kind kind, Long agreementId, String studentName, String studentEmail, String courseSlug,
                        String courseName, LocalDate startDate, BigDecimal tuition, BigDecimal deposit, BigDecimal amount,
                        DiscountType discountType, BigDecimal discountValue, String discountReason, LocalDate dueDate,
-                       List<String> paymentMethods, String requestId, Long expectedTotalCents, boolean confirmDuplicate) {
+                       List<String> paymentMethods, String requestId, Long expectedTotalCents, Boolean confirmDuplicate) {
     }
 
     public record Line(String description, long amountCents) {
@@ -216,7 +216,7 @@ public class StripeInvoiceService {
         if (form.expectedTotalCents() == null || form.expectedTotalCents() != p.totalCents()) {
             throw new StripeInvoiceException(HttpStatus.CONFLICT, "CHANGED", "The total changed. Check the preview again.");
         }
-        if (p.duplicate() != null && !form.confirmDuplicate()) {
+        if (p.duplicate() != null && !Boolean.TRUE.equals(form.confirmDuplicate())) {
             throw new StripeInvoiceException(HttpStatus.CONFLICT, "DUPLICATE",
                     "An invoice like this already exists for this student. Confirm to send one more.");
         }

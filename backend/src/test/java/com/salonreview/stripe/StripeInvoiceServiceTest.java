@@ -76,6 +76,15 @@ class StripeInvoiceServiceTest {
         return jdbc.queryForList("SELECT text FROM lead_events WHERE lead_id = ? ORDER BY id", String.class, lead);
     }
 
+    @Autowired private tools.jackson.databind.ObjectMapper web;
+
+    @Test
+    @DisplayName("the preview request of the lead card has no confirmation fields yet")
+    void previewJsonWithoutConfirmation() {
+        var parsed = web.readValue("{\"kind\":\"DEPOSIT\"}", StripeInvoiceService.Form.class);
+        assertThat(parsed.confirmDuplicate()).isNull();
+    }
+
     @Test
     @DisplayName("balance: tuition less deposit less discount, due 14 days before the course, today when it is closer")
     void previewMath() {
