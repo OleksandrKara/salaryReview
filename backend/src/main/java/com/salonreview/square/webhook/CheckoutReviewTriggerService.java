@@ -170,8 +170,10 @@ public class CheckoutReviewTriggerService {
                 log.info("Checkout-review flow skipped for {} — already asked once today (payment {} is a separate checkout on the same visit)",
                         phoneNumber, payment.id());
             } else {
+                // While Google reviews are paused the ladder is Yelp, then the feedback form: a Google click does not count.
                 boolean hasCoveredAllReviewChannels =
-                        messageLogService.hasClickedLinkTarget(businessId, phoneNumber, CheckoutReviewLinks.GOOGLE_REVIEW_TARGET)
+                        (CheckoutReviewLinks.yelpFirst(business)
+                                || messageLogService.hasClickedLinkTarget(businessId, phoneNumber, CheckoutReviewLinks.GOOGLE_REVIEW_TARGET))
                                 && messageLogService.hasClickedLinkTarget(businessId, phoneNumber, CheckoutReviewLinks.YELP_REVIEW_TARGET)
                                 && messageLogService.hasClickedLinkTarget(businessId, phoneNumber, CheckoutReviewLinks.FEEDBACK_FORM_TARGET);
                 repository.save(SmsReplyFlow.builder()

@@ -178,6 +178,11 @@ public class CheckoutReviewRatingController {
         if (rating < 5) {
             return CheckoutReviewLinks.FEEDBACK_FORM_TARGET;
         }
+        if (CheckoutReviewLinks.yelpFirst(business)) {
+            // Google reviews paused: Yelp first, then the private feedback form.
+            return messageLogService.hasClickedLinkTarget(flow.getBusinessId(), flow.getPhoneNumber(), CheckoutReviewLinks.YELP_REVIEW_TARGET)
+                    ? CheckoutReviewLinks.FEEDBACK_FORM_TARGET : CheckoutReviewLinks.YELP_REVIEW_TARGET;
+        }
         boolean clickedGoogle = messageLogService.hasClickedLinkTarget(
                 flow.getBusinessId(), flow.getPhoneNumber(), CheckoutReviewLinks.GOOGLE_REVIEW_TARGET);
         boolean clickedYelp = clickedGoogle && messageLogService.hasClickedLinkTarget(

@@ -37,6 +37,7 @@ class CheckoutReviewReplyServiceTest {
     private TwilioSmsClient client;
     private TaskScheduler taskScheduler;
     private CheckoutReviewReplyService service;
+    private BusinessRepository businessRepository;
 
     private static TwilioSmsConfig configured() {
         return TwilioSmsConfig.builder()
@@ -59,7 +60,7 @@ class CheckoutReviewReplyServiceTest {
         var overrideRepo = mock(com.salonreview.repo.SmsTemplateOverrideRepository.class);
         when(overrideRepo.findByBusinessIdAndTemplateKeyAndVariantIndex(any(), any(), anyInt())).thenReturn(java.util.Optional.empty());
         SmsMessageTemplateService templateService = new SmsMessageTemplateService(overrideRepo, mock(com.salonreview.repo.SmsMessageRepository.class));
-        BusinessRepository businessRepository = mock(BusinessRepository.class);
+        businessRepository = mock(BusinessRepository.class);
         when(businessRepository.findById(BUSINESS_ID)).thenReturn(java.util.Optional.of(
                 Business.builder().id(BUSINESS_ID).name("AK.LUX.NAILS").build()));
         service = new CheckoutReviewReplyService(messageLogService, configService, client, templateService,
@@ -163,6 +164,60 @@ class CheckoutReviewReplyServiceTest {
         sendBranchReplyAndFireDelayedTask(flow(), true);
 
         verify(messageLogService, never()).hasClickedLinkTarget(BUSINESS_ID, PHONE, CheckoutReviewLinks.YELP_REVIEW_TARGET);
+        verify(messageLogService).logOutboundWithLink(eq(BUSINESS_ID), eq("checkout_review_positive_detail"), eq("checkout_review_request"),
+                eq(PHONE), eq(""), eq(false), eq("pending"), eq(null), eq(CheckoutReviewLinks.GOOGLE_REVIEW_TARGET), anyString());
+    }
+
+    private void googlePaused(java.time.LocalDate until) {
+        when(businessRepository.findById(BUSINESS_ID)).thenReturn(java.util.Optional.of(
+                Business.builder().id(BUSINESS_ID).name("AK.LUX.NAILS").reviewYelpFirstUntil(until).build()));
+    }
+
+    @Test
+    @DisplayName("Google reviews paused: the first ask is a Yelp review, and it never mentions Google")
+    void pausedGoogleSendsYelpFirst() throws Exception {
+        googlePaused(java.time.LocalDate.now(java.time.ZoneId.of("America/Los_Angeles")).plusDays(10));
+        when(configService.get(BUSINESS_ID)).thenReturn(configured());
+        when(client.send(any(), eq(PHONE), anyString())).thenReturn("SM_SID_P1");
+
+        sendBranchReplyAndFireDelayedTask(flow(), true);
+
+        verify(messageLogService).logOutboundWithLink(eq(BUSINESS_ID), eq(CheckoutReviewReplyService.yelpAskTemplateKey(PHONE)),
+                eq("checkout_review_request"), eq(PHONE), eq(""), eq(false), eq("pending"), eq(null),
+                eq(CheckoutReviewLinks.YELP_REVIEW_TARGET), anyString());
+        var body = ArgumentCaptor.forClass(String.class);
+        verify(client).send(any(), eq(PHONE), body.capture());
+        assertThat(body.getValue()).contains("Yelp").doesNotContain("Google").doesNotContain("—");
+        verify(messageLogService, never()).hasClickedLinkTarget(BUSINESS_ID, PHONE, CheckoutReviewLinks.GOOGLE_REVIEW_TARGET);
+    }
+
+    @Test
+    @DisplayName("Google reviews paused, Yelp already clicked: the feedback form instead, with copy that mentions only Yelp")
+    void pausedGoogleAfterYelpClickedGetsFeedbackForm() throws Exception {
+        googlePaused(java.time.LocalDate.now(java.time.ZoneId.of("America/Los_Angeles")).plusDays(10));
+        when(configService.get(BUSINESS_ID)).thenReturn(configured());
+        when(client.send(any(), eq(PHONE), anyString())).thenReturn("SM_SID_P2");
+        when(messageLogService.hasClickedLinkTarget(BUSINESS_ID, PHONE, CheckoutReviewLinks.YELP_REVIEW_TARGET)).thenReturn(true);
+
+        sendBranchReplyAndFireDelayedTask(flow(), true);
+
+        verify(messageLogService).logOutboundWithLink(eq(BUSINESS_ID), eq("checkout_review_positive_yelpdone"),
+                eq("checkout_review_request"), eq(PHONE), eq(""), eq(false), eq("pending"), eq(null),
+                eq(CheckoutReviewLinks.FEEDBACK_FORM_TARGET), anyString());
+        var body = ArgumentCaptor.forClass(String.class);
+        verify(client).send(any(), eq(PHONE), body.capture());
+        assertThat(body.getValue()).contains("Yelp").doesNotContain("Google").doesNotContain("—");
+    }
+
+    @Test
+    @DisplayName("the pause ends by itself: on the end date the normal Google ask is back")
+    void pauseEndsOnItsDate() throws Exception {
+        googlePaused(java.time.LocalDate.now(java.time.ZoneId.of("America/Los_Angeles")));
+        when(configService.get(BUSINESS_ID)).thenReturn(configured());
+        when(client.send(any(), eq(PHONE), anyString())).thenReturn("SM_SID_P3");
+
+        sendBranchReplyAndFireDelayedTask(flow(), true);
+
         verify(messageLogService).logOutboundWithLink(eq(BUSINESS_ID), eq("checkout_review_positive_detail"), eq("checkout_review_request"),
                 eq(PHONE), eq(""), eq(false), eq("pending"), eq(null), eq(CheckoutReviewLinks.GOOGLE_REVIEW_TARGET), anyString());
     }

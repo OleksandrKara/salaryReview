@@ -228,6 +228,54 @@ public final class SmsMessageTemplateCatalog {
                     ),
                     List.of("link", "sender")
             )),
+            // Google reviews paused (Business#reviewYelpFirstUntil): the first ask goes to Yelp. Same A/B split as the Google ask.
+            Map.entry("checkout_review_positive_yelpfirst", new TemplateDefault(
+                    "checkout_review_positive_yelpfirst", "checkout_review_request", SmsMessageClass.TRANSACTIONAL,
+                    "5-star reply: ask for a Yelp review (while Google reviews are paused)",
+                    List.of(
+                            "Yay, so happy to hear that! 🎉 Since you loved it, mind leaving a quick Yelp review? "
+                                    + "Takes 10 seconds and really helps our small business: {{link}} -{{sender}}",
+                            "Yay!! 🎉 So glad you loved it! Would you mind dropping a quick Yelp review for us? "
+                                    + "It genuinely helps a small business like ours: {{link}} -{{sender}}",
+                            "That makes my day! 🎉 If you have 10 seconds, a Yelp review would mean the world "
+                                    + "to us: {{link}} -{{sender}}",
+                            "So happy to hear that!! 🎉 Reviews from clients like you are what keep us going. "
+                                    + "Would you leave us one on Yelp? {{link}} -{{sender}}",
+                            "Love that! 🎉 Since you're happy, could you share it with a quick Yelp review? "
+                                    + "Takes just a moment: {{link}} -{{sender}}"
+                    ),
+                    List.of("link", "sender")
+            )),
+            Map.entry("checkout_review_positive_yelpfirst_detail", new TemplateDefault(
+                    "checkout_review_positive_yelpfirst_detail", "checkout_review_request", SmsMessageClass.TRANSACTIONAL,
+                    "5-star reply: ask for a Yelp review, mention the service (A/B, while Google reviews are paused)",
+                    List.of(
+                            "Yay, so happy to hear that! 🎉 Mind leaving a quick Yelp review? Mentioning which "
+                                    + "service you had helps others looking for the same thing find us: {{link}} -{{sender}}",
+                            "Yay!! 🎉 So glad you loved it! Would you mind dropping a quick Yelp review? A few words "
+                                    + "about what you had done really helps people choosing a studio: {{link}} -{{sender}}",
+                            "That makes my day! 🎉 If you have a minute, a Yelp review would mean the world to us. "
+                                    + "Saying which service you got helps others find it: {{link}} -{{sender}}",
+                            "So happy to hear that!! 🎉 Would you leave us a quick Yelp review? Mention what you came "
+                                    + "in for, it helps the next client decide: {{link}} -{{sender}}",
+                            "Love that! 🎉 Could you share it in a quick Yelp review? Telling people which service "
+                                    + "you had makes it so much more helpful: {{link}} -{{sender}}"
+                    ),
+                    List.of("link", "sender")
+            )),
+            Map.entry("checkout_review_positive_yelpdone", new TemplateDefault(
+                    "checkout_review_positive_yelpdone", "checkout_review_request", SmsMessageClass.TRANSACTIONAL,
+                    "5-star reply: already reviewed on Yelp (while Google reviews are paused), ask for feedback",
+                    List.of(
+                            "So glad you loved it again! 💕 You've already left us a Yelp review. If there's any "
+                                    + "specific feedback this time, we'd love to hear it here: {{link}} -{{businessName}}",
+                            "Amazing, another 5 stars! 💕 You've already reviewed us on Yelp, so if there's anything "
+                                    + "specific about today we'd love to hear it: {{link}} -{{businessName}}",
+                            "You're the best 💕 Since you've already left us a review, if anything stood out about "
+                                    + "today we'd love to know: {{link}} -{{businessName}}"
+                    ),
+                    List.of("link", "businessName")
+            )),
             Map.entry("checkout_review_positive_yelp", new TemplateDefault(
                     "checkout_review_positive_yelp", "checkout_review_request", SmsMessageClass.TRANSACTIONAL,
                     "5-star reply: already reviewed on Google, ask for a Yelp review",

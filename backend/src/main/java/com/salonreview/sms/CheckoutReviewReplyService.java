@@ -71,18 +71,23 @@ public class CheckoutReviewReplyService {
         // to the review platforms' own quality checks. Each check only runs once the prior rung is
         // already confirmed clicked (clickedYelp is only ever evaluated when clickedGoogle is
         // true), matching the ladder's own order.
-        boolean clickedGoogle = positive
+        Business business = businessRepository.findById(flow.getBusinessId()).orElse(null);
+        // Google reviews paused (see Business#reviewYelpFirstUntil): Yelp first, then the private feedback form.
+        boolean yelpFirst = positive && CheckoutReviewLinks.yelpFirst(business);
+        boolean clickedYelpFirst = yelpFirst
+                && messageLogService.hasClickedLinkTarget(flow.getBusinessId(), flow.getPhoneNumber(), CheckoutReviewLinks.YELP_REVIEW_TARGET);
+        boolean clickedGoogle = positive && !yelpFirst
                 && messageLogService.hasClickedLinkTarget(flow.getBusinessId(), flow.getPhoneNumber(), CheckoutReviewLinks.GOOGLE_REVIEW_TARGET);
         boolean clickedYelp = clickedGoogle
                 && messageLogService.hasClickedLinkTarget(flow.getBusinessId(), flow.getPhoneNumber(), CheckoutReviewLinks.YELP_REVIEW_TARGET);
 
         String templateKey = !positive ? "checkout_review_negative"
+                : yelpFirst ? (clickedYelpFirst ? "checkout_review_positive_yelpdone" : yelpAskTemplateKey(flow.getPhoneNumber()))
                 : !clickedGoogle ? googleAskTemplateKey(flow.getPhoneNumber())
                 : !clickedYelp ? "checkout_review_positive_yelp"
                 : "checkout_review_positive_repeat";
 
         String sender = configService.get(flow.getBusinessId()).getSenderName();
-        Business business = businessRepository.findById(flow.getBusinessId()).orElse(null);
         String businessName = business == null ? "" : business.getName();
 
         SmsMessage reserved;
@@ -90,7 +95,9 @@ public class CheckoutReviewReplyService {
         if (positive) {
             // Google / Yelp / feedback-form link — see class doc on why these branches still need
             // a self-referencing click-tracked short link and the negative branch below doesn't.
-            String linkTarget = !clickedGoogle ? CheckoutReviewLinks.GOOGLE_REVIEW_TARGET
+            String linkTarget = yelpFirst
+                    ? (clickedYelpFirst ? CheckoutReviewLinks.FEEDBACK_FORM_TARGET : CheckoutReviewLinks.YELP_REVIEW_TARGET)
+                    : !clickedGoogle ? CheckoutReviewLinks.GOOGLE_REVIEW_TARGET
                     : !clickedYelp ? CheckoutReviewLinks.YELP_REVIEW_TARGET
                     : CheckoutReviewLinks.FEEDBACK_FORM_TARGET;
             String clickToken = messageLogService.generateUniqueClickToken();
@@ -122,6 +129,12 @@ public class CheckoutReviewReplyService {
     static String googleAskTemplateKey(String phoneNumber) {
         return Math.floorMod(String.valueOf(phoneNumber).hashCode(), 2) == 1
                 ? "checkout_review_positive_detail" : "checkout_review_positive";
+    }
+
+    /** The Yelp-first ask (Google reviews paused) keeps the same two-arm split as the Google ask. */
+    static String yelpAskTemplateKey(String phoneNumber) {
+        return Math.floorMod(String.valueOf(phoneNumber).hashCode(), 2) == 1
+                ? "checkout_review_positive_yelpfirst_detail" : "checkout_review_positive_yelpfirst";
     }
 
     private void sendNow(SmsReplyFlow flow, SmsMessage reserved, String body) {
