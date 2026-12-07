@@ -78,6 +78,11 @@ public class Business {
     @Column(name = "feedback_form_url")
     private String feedbackFormUrl;
 
+    /** While today is before this date, the checkout review requests ask for a Yelp review first (Google reviews paused);
+     * null is the normal Google, Yelp, feedback form ladder. See {@link com.salonreview.sms.CheckoutReviewLinks#yelpFirst}. */
+    @Column(name = "review_yelp_first_until")
+    private java.time.LocalDate reviewYelpFirstUntil;
+
     @PrePersist
     void onCreate() {
         if (createdAt == null) createdAt = Instant.now();

@@ -15,7 +15,18 @@ public final class CheckoutReviewLinks {
     public static final String YELP_REVIEW_TARGET = "YELP_REVIEW";
     public static final String FEEDBACK_FORM_TARGET = "FEEDBACK_FORM";
 
+    private static final java.time.ZoneId SALON_ZONE = java.time.ZoneId.of("America/Los_Angeles");
+
     private CheckoutReviewLinks() {
+    }
+
+    /** True while Google reviews are paused for the business: the ladder then starts with Yelp and ends with the feedback form. */
+    public static boolean yelpFirst(Business business) {
+        return yelpFirst(business, java.time.LocalDate.now(SALON_ZONE));
+    }
+
+    static boolean yelpFirst(Business business, java.time.LocalDate today) {
+        return business != null && business.getReviewYelpFirstUntil() != null && today.isBefore(business.getReviewYelpFirstUntil());
     }
 
     /** {@code null} if {@code linkTarget} isn't one of the three known values, or if the business
