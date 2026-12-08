@@ -129,6 +129,7 @@ public class StripeHistoryService {
             Long invoiced = invoiceLead(businessId, idOf(charge.path("invoice")));
             if (invoiced != null) {
                 markSeen(businessId, invoiced, p);
+                recordRefund(businessId, p);
                 matched++;
                 matchedCents += summed;
                 continue;
@@ -150,6 +151,39 @@ public class StripeHistoryService {
         }
         return new Report(mode, payments, paymentsCents, matched, matchedCents, newEntries, unmatched, unmatchedCents,
                 ambiguous, failed, refunded, other, warnings);
+    }
+
+    /**
+     * One charge reported by a webhook: a payment outside our invoices (a payment link) gets its timeline entry the
+     * same way the import makes it, and a refund is recorded on whichever lead has the payment.
+     */
+    void handleCharge(long businessId, JsonNode charge, JsonNode session) {
+        if (!"succeeded".equals(charge.path("status").asText())) return;
+        Map<String, JsonNode> sessions = new HashMap<>();
+        String intent = idOf(charge.path("payment_intent"));
+        if (intent != null && session != null) sessions.put(intent, session);
+        Payment p = payment(charge, Map.of(), sessions);
+        Long invoiced = invoiceLead(businessId, idOf(charge.path("invoice")));
+        if (invoiced != null) markSeen(businessId, invoiced, p);
+        boolean seen = Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM stripe_payment_seen WHERE business_id = ? AND stripe_id = ?)",
+                Boolean.class, businessId, p.id()));
+        if (seen) {
+            recordRefund(businessId, p);
+            return;
+        }
+        if (p.amount() <= p.refunded()) {
+            jdbc.update("DELETE FROM stripe_unmatched_payment WHERE business_id = ? AND stripe_id = ?", businessId, p.id());
+            return;
+        }
+        Set<Long> candidates = people(businessId).match(p.emails(), p.phones());
+        if (candidates.size() == 1) {
+            addEntry(businessId, candidates.iterator().next(), p);
+            jdbc.update("DELETE FROM stripe_unmatched_payment WHERE business_id = ? AND stripe_id = ?", businessId, p.id());
+        } else {
+            keepUnmatched(businessId, p, candidates.size() > 1 ? "AMBIGUOUS"
+                    : p.emails().isEmpty() && p.phones().isEmpty() ? "NO_CONTACT" : "NO_MATCH", candidates);
+        }
     }
 
     private Payment payment(JsonNode charge, Map<String, JsonNode> invoices, Map<String, JsonNode> sessions) {
@@ -194,7 +228,7 @@ public class StripeHistoryService {
     private void markSeen(long businessId, long leadId, Payment p) {
         jdbc.update("INSERT INTO stripe_payment_seen (business_id, stripe_id, lead_id, livemode, amount_cents, "
                         + "refunded_cents, currency, description, paid_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-                businessId, p.id(), leadId, p.livemode(), p.amount(), p.refunded(), p.currency(), p.description(),
+                businessId, p.id(), leadId, p.livemode(), p.amount(), 0L, p.currency(), p.description(),
                 Timestamp.from(p.paidAt()));
     }
 

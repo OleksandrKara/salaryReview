@@ -64,6 +64,23 @@ public class StripeSettingsController {
         return history.unmatched(business.id());
     }
 
+    public record WebhookRequest(String testSecret, String liveSecret) {
+        @Override
+        public String toString() {
+            return "WebhookRequest[secrets hidden]";
+        }
+    }
+
+    @GetMapping("/webhook")
+    public StripeConnectionService.Webhook webhook() {
+        return service.webhook(business.id());
+    }
+
+    @PutMapping("/webhook")
+    public StripeConnectionService.Webhook saveWebhook(@RequestBody WebhookRequest body) {
+        return service.saveWebhook(business.id(), body.testSecret(), body.liveSecret());
+    }
+
     /** The reasons written in the service are for the owner and never contain a key. */
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<Map<String, Object>> handle(ResponseStatusException e) {
