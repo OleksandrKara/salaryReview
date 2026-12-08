@@ -221,7 +221,9 @@ export default function InvoicePanel({ leadId, defaultName, isOwner, onChanged }
       )}
       {panel?.blocked && (
         <div role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200">
-          <p>{panel.blocked === 'NO_KEY' ? 'Stripe is not connected yet.' : 'Live invoices are switched off. Use test mode.'}</p>
+          <p>{panel.blocked === 'NO_KEY'
+            ? 'Stripe is not connected yet.'
+            : 'Live mode is on, but invoices to real students are still switched off. Turn on Live invoices in Stripe settings to send them.'}</p>
           {isOwner
             ? <Link href="/owner/settings/stripe" className="mt-1 inline-block py-1 font-medium underline">Stripe settings</Link>
             : <p>Ask the owner to set it up.</p>}

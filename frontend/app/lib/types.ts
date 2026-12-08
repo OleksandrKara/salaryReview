@@ -3081,7 +3081,7 @@ export interface AgreementPanelDto {
 export type StripeMode = 'TEST' | 'LIVE';
 export interface StripeSettings {
   activeMode: StripeMode; testKeyMasked: string | null; liveKeyMasked: string | null; accountName: string | null;
-  checkedMode: StripeMode | null; lastCheckedAt: string | null; lastError: string | null;
+  checkedMode: StripeMode | null; lastCheckedAt: string | null; lastError: string | null; liveInvoicesEnabled: boolean;
 }
 export interface StripeImportReport {
   mode: StripeMode; payments: number; paymentsCents: number; matched: number; matchedCents: number; newEntries: number;

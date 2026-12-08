@@ -116,7 +116,7 @@ public class StripeReminderService {
                 jdbc.update("UPDATE stripe_invoice SET reminded_at = ?, reminder_count = reminder_count + 1 WHERE id = ?",
                         Timestamp.from(now), d.id());
                 invoices.event(businessId, d.leadId(), d.livemode(),
-                        "напоминание в Telegram: счёт не оплачен уже " + hours + " ч", "system");
+                        "Telegram reminder: invoice unpaid for " + hours + " h", "system");
                 sent++;
             }
         }

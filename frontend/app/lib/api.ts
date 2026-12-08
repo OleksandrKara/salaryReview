@@ -305,6 +305,8 @@ export const api = {
     proxyJson<SignNowAgreementSettings>(`/api/owner/settings/signnow/agreement/trial/check`, 'POST', {}),
   updateStripeSettings: (body: { activeMode: StripeMode; testKey?: string; liveKey?: string }) =>
     proxyJson<StripeSettings>(`/api/owner/settings/stripe`, 'PUT', body),
+  setStripeLiveInvoices: (enabled: boolean) =>
+    proxyJson<StripeSettings>(`/api/owner/settings/stripe/live-invoices`, 'PUT', { enabled }),
   testStripeConnection: () => proxyJson<StripeTestResult>(`/api/owner/settings/stripe/test`, 'POST', {}),
   saveAgreementReminder: (body: AgreementReminderSettings) =>
     proxyJson<AgreementReminderSettings>(`/api/owner/settings/signnow/agreement/reminder`, 'PUT', body),

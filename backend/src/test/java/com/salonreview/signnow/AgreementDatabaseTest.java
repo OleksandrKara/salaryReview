@@ -135,7 +135,7 @@ class AgreementDatabaseTest {
         assertThat(uploadedText()).contains("ScheduleA:CourseDescription", "Captured:December1,2026");
         assertThat(signNow.count("POST", "/invite")).isZero();
         assertThat(invites()).isEqualTo(1);
-        assertThat(events()).containsExactly("Договор создан: Brows Basic Course (Shading, Ombre), $2,470");
+        assertThat(events()).containsExactly("Agreement created: Brows Basic Course (Shading, Ombre), $2,470");
         assertThat(signNow.subscriptions).hasSize(2).allSatisfy(s -> assertThat(s)
                 .contains("https://example.test/api/public/webhooks/signnow/"));
 
@@ -370,7 +370,7 @@ class AgreementDatabaseTest {
         assertThat(service.signedPdf(b + 1_000_000, lead, a.id())).isNull();
         assertThat(jdbc.queryForObject("SELECT audit_trail FROM agreements WHERE id = ?", String.class, a.id()))
                 .contains("document_viewed");
-        assertThat(events()).filteredOn(t -> t.startsWith("Договор подписан")).hasSize(1);
+        assertThat(events()).filteredOn(t -> t.startsWith("Agreement signed")).hasSize(1);
         assertThat(signNow.count("DELETE", "/v2/event-subscriptions/")).isEqualTo(2);
 
         assertThatThrownBy(() -> service.revoke(b, lead, a.id(), "anna"))
@@ -397,7 +397,7 @@ class AgreementDatabaseTest {
         String doc = documentId(next.id());
         assertThat(service.revoke(b, lead, next.id(), "anna").status()).isEqualTo("VOIDED");
         assertThat(signNow.deleted).contains(doc);
-        assertThat(events()).last().isEqualTo("Договор отозван: BB Glow");
+        assertThat(events()).last().isEqualTo("Agreement revoked: BB Glow");
     }
 
     @Test

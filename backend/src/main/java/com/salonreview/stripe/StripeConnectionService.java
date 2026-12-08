@@ -25,7 +25,7 @@ public class StripeConnectionService {
     public enum Mode { TEST, LIVE }
 
     public record Settings(Mode activeMode, String testKeyMasked, String liveKeyMasked, String accountName,
-                           Mode checkedMode, Instant lastCheckedAt, String lastError) {
+                           Mode checkedMode, Instant lastCheckedAt, String lastError, boolean liveInvoicesEnabled) {
     }
 
     public record Update(Mode activeMode, String testKey, String liveKey) {
@@ -81,13 +81,13 @@ public class StripeConnectionService {
 
     public Settings get(long businessId) {
         return jdbc.query("SELECT active_mode, test_key_encrypted, live_key_encrypted, account_name, checked_mode, "
-                        + "last_checked_at, last_error FROM stripe_connection WHERE business_id = ?",
+                        + "last_checked_at, last_error, live_invoices_enabled FROM stripe_connection WHERE business_id = ?",
                 rs -> {
-                    if (!rs.next()) return new Settings(Mode.TEST, null, null, null, null, null, null);
+                    if (!rs.next()) return new Settings(Mode.TEST, null, null, null, null, null, null, false);
                     Timestamp checked = rs.getTimestamp(6);
                     return new Settings(Mode.valueOf(rs.getString(1)), maskedOf(rs.getString(2)), maskedOf(rs.getString(3)),
                             rs.getString(4), rs.getString(5) == null ? null : Mode.valueOf(rs.getString(5)),
-                            checked == null ? null : checked.toInstant(), rs.getString(7));
+                            checked == null ? null : checked.toInstant(), rs.getString(7), rs.getBoolean(8));
                 }, businessId);
     }
 
@@ -189,6 +189,19 @@ public class StripeConnectionService {
                     }
                 });
         return out;
+    }
+
+    /** The owner's switch for invoices to real students (live mode). Needs a saved live key. */
+    public Settings setLiveInvoices(long businessId, boolean enabled) {
+        if (enabled && get(businessId).liveKeyMasked() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Save the live key before turning on live invoices");
+        }
+        jdbc.update("UPDATE stripe_connection SET live_invoices_enabled = ? WHERE business_id = ?", enabled, businessId);
+        return get(businessId);
+    }
+
+    public boolean liveInvoicesEnabled(long businessId) {
+        return get(businessId).liveInvoicesEnabled();
     }
 
     /** The decrypted key of the active mode, for the code that talks to Stripe; empty when none is saved. */

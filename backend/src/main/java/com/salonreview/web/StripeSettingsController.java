@@ -50,6 +50,15 @@ public class StripeSettingsController {
         return service.save(business.id(), new StripeConnectionService.Update(body.activeMode(), body.testKey(), body.liveKey()));
     }
 
+    public record LiveInvoicesRequest(boolean enabled) {
+    }
+
+    /** The owner's switch for invoices to real students. */
+    @PutMapping("/live-invoices")
+    public StripeConnectionService.Settings liveInvoices(@RequestBody LiveInvoicesRequest body) {
+        return service.setLiveInvoices(business.id(), body.enabled());
+    }
+
     @PostMapping("/test")
     public TestResponse test() {
         StripeConnectionService.CheckResult result = service.check(business.id());

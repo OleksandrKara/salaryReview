@@ -118,8 +118,8 @@ class StripeHistoryServiceTest {
         assertThat(report.unmatched()).isEqualTo(1);
         assertThat(report.failed()).isEqualTo(1);
         assertThat(report.refunded()).isEqualTo(1);
-        assertThat(entries(byEmail)).containsExactly("Stripe: оплата $1,000, Brows course deposit, Nov 14, 2023");
-        assertThat(entries(byPhone)).containsExactly("Stripe: оплата $1,500.50, Course, Nov 14, 2023");
+        assertThat(entries(byEmail)).containsExactly("Stripe: payment $1,000, Brows course deposit, Nov 14, 2023");
+        assertThat(entries(byPhone)).containsExactly("Stripe: payment $1,500.50, Course, Nov 14, 2023");
         assertThat(history.unmatched(b)).singleElement().satisfies(u -> assertThat(u.reason()).isEqualTo("NO_MATCH"));
         assertThat(requests).allMatch(r -> r.startsWith("GET "));
         assertThat(requests).anyMatch(r -> r.contains("starting_after=ch_refunded"));
@@ -169,7 +169,7 @@ class StripeHistoryServiceTest {
         history.importHistory(b);
         history.importHistory(b);
 
-        assertThat(entries(lead)).hasSize(2).last().asString().startsWith("Stripe: возврат $1,000");
+        assertThat(entries(lead)).hasSize(2).last().asString().startsWith("Stripe: refund $1,000");
         assertThat(entries(late)).hasSize(1);
         assertThat(history.unmatched(b)).isEmpty();
     }

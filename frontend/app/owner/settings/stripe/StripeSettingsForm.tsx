@@ -104,6 +104,28 @@ export default function StripeSettingsForm({ initialSettings }: { initialSetting
           placeholder={hint(settings.liveKeyMasked)} onChange={(e) => setLiveKey(e.target.value)} />
       </label>
 
+      {settings.liveKeyMasked && (
+        <div className="flex flex-col gap-2 rounded-lg bg-zinc-50 p-3 text-sm" data-testid="live-invoices">
+          <p className="font-medium text-zinc-900">Live invoices {settings.liveInvoicesEnabled ? 'are ON' : 'are OFF'}</p>
+          <p className="text-zinc-600">
+            {settings.liveInvoicesEnabled
+              ? 'Invoices made from a lead card in Live mode are real: the student gets a Stripe email and can pay.'
+              : 'While off, Live mode only reads payments. Turn on to send real invoices to students from a lead card.'}
+          </p>
+          <div>
+            <button type="button" disabled={busy !== null}
+              onClick={async () => {
+                if (!settings.liveInvoicesEnabled && !window.confirm('Turn on Live invoices? Invoices from lead cards will go to real students and real money can be charged.')) return;
+                setBusy('save'); setError('');
+                try { setSettings(await api.setStripeLiveInvoices(!settings.liveInvoicesEnabled)); } catch (err) { setError(err instanceof Error ? err.message : 'Could not change the switch'); } finally { setBusy(null); }
+              }}
+              className={`inline-flex items-center justify-center gap-2 rounded px-4 py-2 text-sm font-medium disabled:opacity-40 ${settings.liveInvoicesEnabled ? 'ring-1 ring-zinc-300 text-zinc-800' : 'bg-red-700 text-white'}`}>
+              {settings.liveInvoicesEnabled ? 'Turn off Live invoices' : 'Turn on Live invoices'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {error && <p role="alert" className="break-words text-sm text-red-700">{error}</p>}
       {saved && !unsaved && <p role="status" className="text-sm text-green-700">Saved. Press Test connection to check the key.</p>}
       {settings.lastError && !result && <p role="alert" className="break-words text-sm text-amber-700">{settings.lastError}</p>}
