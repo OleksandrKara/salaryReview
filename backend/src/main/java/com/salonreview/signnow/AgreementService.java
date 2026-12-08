@@ -264,7 +264,7 @@ public class AgreementService {
         // Made before anything is revoked: a course text that cannot be printed changes nothing.
         Map<String, String> values = draft.documentValues();
         AgreementPdf.Rendered rendered = pdf.render(values, draft.course());
-        if (active != null) revoke(session, active, by, "Договор заменён новой версией");
+        if (active != null) revoke(session, active, by, "Agreement replaced by a new version");
 
         String token = randomHex();
         String secret = randomHex();
@@ -304,7 +304,7 @@ public class AgreementService {
             }
             throw e;
         }
-        event(businessId, leadId, "Договор создан: " + terms.courseName() + ", " + money(terms.tuition()), by);
+        event(businessId, leadId, "Agreement created: " + terms.courseName() + ", " + money(terms.tuition()), by);
         String subscriptions = documents.subscribe(session, created[0].documentId(), token, secret);
         if (subscriptions != null) {
             jdbc.update("UPDATE agreements SET webhook_subscription_ids = ? WHERE id = ?", subscriptions, id);
@@ -320,7 +320,7 @@ public class AgreementService {
                     "A signed agreement cannot be revoked here");
         }
         if ("VOIDED".equals(row.status())) return get(businessId, leadId, id);
-        revoke(documents.session(businessId), row, by, "Договор отозван");
+        revoke(documents.session(businessId), row, by, "Agreement revoked");
         return get(businessId, leadId, id);
     }
 
@@ -438,7 +438,7 @@ public class AgreementService {
                     + "WHERE id = ? AND status IN ('SENT', 'VIEWED')", Timestamp.from(signedAt), pdf,
                     history.toString(), checkboxes.promoConsent(), checkboxes.raw(), now(), now(), row.id());
             if (updated > 0) {
-                event(row.businessId(), row.leadId(), "Договор подписан: " + row.terms().courseName(), "SignNow");
+                event(row.businessId(), row.leadId(), "Agreement signed: " + row.terms().courseName(), "SignNow");
                 documents.unsubscribeQuietly(session, row.subscriptionIds());
             }
             return state.status();
@@ -454,7 +454,7 @@ public class AgreementService {
         int updated = jdbc.update("UPDATE agreements SET status = ?, last_error = NULL, updated_at = ?, "
                 + "last_status_at = ? WHERE id = ? AND status IN ('SENT', 'VIEWED')", next, now(), now(), row.id());
         if (updated > 0 && "DECLINED".equals(next)) {
-            event(row.businessId(), row.leadId(), "Договор отклонён: " + row.terms().courseName(), "SignNow");
+            event(row.businessId(), row.leadId(), "Agreement declined: " + row.terms().courseName(), "SignNow");
         }
         return next;
     }

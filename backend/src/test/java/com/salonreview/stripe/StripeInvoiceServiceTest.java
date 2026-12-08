@@ -138,7 +138,7 @@ class StripeInvoiceServiceTest {
         assertThat(invoice.sentAt()).isNotNull();
         assertThat(invoice.hostedUrl()).contains("in_1");
         assertThat(timeline()).hasSize(2);
-        assertThat(timeline().get(1)).startsWith("Stripe (test): счёт отправлен на test.stripe.student@example.com");
+        assertThat(timeline().get(1)).startsWith("Stripe (test): invoice sent to test.stripe.student@example.com");
     }
 
     @Test
@@ -166,6 +166,30 @@ class StripeInvoiceServiceTest {
         assertThatThrownBy(() -> new StripeApi(stripe.url()).delete(LIVE_KEY, "/v1/customers/cus_1"))
                 .isInstanceOf(StripeApi.LiveWriteRefusedException.class);
         assertThat(stripe.writes).isEmpty();
+    }
+
+    @Test
+    @DisplayName("live mode with the owner's Live invoices switch on: the invoice is made as live; switched off again, it is refused")
+    void liveInvoicesWhenSwitchedOn() {
+        connections.save(b, new StripeConnectionService.Update(StripeConnectionService.Mode.LIVE, null, LIVE_KEY));
+        connections.setLiveInvoices(b, true);
+
+        assertThat(service.preview(b, lead, deposit(null, false)).blocked()).isNull();
+        var made = service.create(b, lead, deposit("request-live-1", false), "alex");
+        assertThat(made.livemode()).isTrue();
+        assertThat(stripe.writes).isNotEmpty();
+        assertThat(timeline().get(0)).startsWith("Stripe: invoice created");
+
+        connections.setLiveInvoices(b, false);
+        assertThat(service.preview(b, lead, deposit(null, false)).blocked()).isEqualTo("LIVE");
+        assertThatThrownBy(() -> service.create(b, lead, deposit("request-live-2", true), "alex"))
+                .isInstanceOf(StripeApi.LiveWriteRefusedException.class);
+    }
+
+    @Test
+    @DisplayName("the switch needs a saved live key")
+    void switchNeedsLiveKey() {
+        assertThatThrownBy(() -> connections.setLiveInvoices(b, true)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
     }
 
     @Test
@@ -203,13 +227,13 @@ class StripeInvoiceServiceTest {
         jdbc.update("UPDATE stripe_invoice SET due_date = ? WHERE id = ?", java.sql.Date.valueOf(TODAY.minusDays(1)), second.id());
         service.refresh(b, lead, second.id());
         service.refresh(b, lead, second.id());
-        assertThat(timeline()).filteredOn(t -> t.contains("просрочен")).hasSize(1);
+        assertThat(timeline()).filteredOn(t -> t.contains("overdue")).hasSize(1);
 
         stripe.invoices.get("in_2").status = "paid";
         assertThatThrownBy(() -> service.voidInvoice(b, lead, second.id(), "alex")).hasMessageContaining("just paid");
         service.refresh(b, lead, second.id());
         assertThat(service.list(b, lead).get(0).status()).isEqualTo("PAID");
-        assertThat(timeline()).filteredOn(t -> t.contains("оплачен")).hasSize(1);
+        assertThat(timeline()).filteredOn(t -> t.contains("paid")).hasSize(1);
     }
 
     private boolean deliver(String eventId, String type, String object, String secret, Instant signedAt) {
@@ -235,8 +259,8 @@ class StripeInvoiceServiceTest {
         assertThat(deliver("evt_2", "invoice.paid", paid, SECRET, NOW)).isTrue();
 
         assertThat(service.list(b, lead).get(0).status()).isEqualTo("PAID");
-        assertThat(timeline()).filteredOn(t -> t.contains("оплачен")).hasSize(1);
-        verify(telegram, times(1)).sendHtmlAlert(eq(b), contains("Оплачено</b>: Test Student, $1,000, Basic Brows"),
+        assertThat(timeline()).filteredOn(t -> t.contains("paid")).hasSize(1);
+        verify(telegram, times(1)).sendHtmlAlert(eq(b), contains("Paid</b>: Test Student, $1,000, Basic Brows"),
                 any(), eq("https://app.example/admin/leads/" + lead + "?business=" + b));
     }
 
@@ -251,7 +275,7 @@ class StripeInvoiceServiceTest {
         deliver("evt_1", "charge.refunded", charge, SECRET, NOW);
         deliver("evt_2", "charge.refunded", charge, SECRET, NOW);
 
-        assertThat(timeline()).filteredOn(t -> t.contains("возврат $400")).hasSize(1);
+        assertThat(timeline()).filteredOn(t -> t.contains("refund $400")).hasSize(1);
     }
 
     @Test

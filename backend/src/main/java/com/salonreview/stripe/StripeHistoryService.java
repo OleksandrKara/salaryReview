@@ -234,9 +234,9 @@ public class StripeHistoryService {
 
     /** The entry is dated with the payment, so an import does not push old leads to the top of the list. */
     private int addEntry(long businessId, long leadId, Payment p) {
-        String text = prefix(p.livemode()) + "оплата " + StripeMoney.format(p.amount(), p.currency()) + ", " + p.description()
+        String text = prefix(p.livemode()) + "payment " + StripeMoney.format(p.amount(), p.currency()) + ", " + p.description()
                 + ", " + StripeMoney.day(p.paidAt())
-                + (p.refunded() > 0 ? " (возвращено " + StripeMoney.format(p.refunded(), p.currency()) + ")" : "");
+                + (p.refunded() > 0 ? " (refunded " + StripeMoney.format(p.refunded(), p.currency()) + ")" : "");
         // One statement: the entry exists exactly when the payment was newly marked as seen.
         return jdbc.update("""
                 WITH seen AS (
@@ -260,8 +260,8 @@ public class StripeHistoryService {
                 INSERT INTO lead_events (lead_id, business_id, type, text, created_by)
                 SELECT lead_id, business_id, 'PAYMENT', ?, 'Stripe' FROM changed
                 """, p.refunded(), businessId, p.id(), p.refunded(),
-                prefix(p.livemode()) + "возврат " + StripeMoney.format(p.refunded(), p.currency()) + " из оплаты "
-                        + StripeMoney.format(p.amount(), p.currency()) + " от " + StripeMoney.day(p.paidAt()));
+                prefix(p.livemode()) + "refund " + StripeMoney.format(p.refunded(), p.currency()) + " of the payment "
+                        + StripeMoney.format(p.amount(), p.currency()) + " from " + StripeMoney.day(p.paidAt()));
     }
 
     static String prefix(boolean livemode) {

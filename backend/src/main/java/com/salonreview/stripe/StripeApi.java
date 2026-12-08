@@ -32,9 +32,9 @@ public class StripeApi {
         return send(request(key, path).GET());
     }
 
-    /** A change in Stripe. Test keys only: see {@link #requireTestKey}. */
+    /** A change in Stripe. A live key may only change things after {@link #setLiveWrites} turned them on for it. */
     public Response post(String key, String path, Map<String, String> form, String idempotencyKey) {
-        requireTestKey(key);
+        requireWritable(key);
         String body = form.entrySet().stream()
                 .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "="
                         + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
@@ -46,23 +46,32 @@ public class StripeApi {
     }
 
     public Response delete(String key, String path) {
-        requireTestKey(key);
+        requireWritable(key);
         return send(request(key, path).DELETE());
     }
 
+    // Live keys (by hash, never the key itself) that may change Stripe data right now: the owner's "Live invoices" switch.
+    private final java.util.Set<Integer> liveWriteKeys = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** Called before every write with the state of the owner's switch; a live key is refused while it is off. */
+    public void setLiveWrites(String key, boolean enabled) {
+        if (enabled) liveWriteKeys.add(key.hashCode()); else liveWriteKeys.remove(key.hashCode());
+    }
+
     /**
-     * The one gate for everything that changes Stripe data: a live key may only read. Turning on live invoices is the
-     * owner's decision after testing, and is done by changing this method.
+     * The one gate for everything that changes Stripe data: a test key always may, a live key only while the owner's
+     * "Live invoices" switch is on for it.
      */
-    static void requireTestKey(String key) {
-        if (StripeConnectionService.modeOf(key).orElse(null) != StripeConnectionService.Mode.TEST) {
+    private void requireWritable(String key) {
+        StripeConnectionService.Mode mode = StripeConnectionService.modeOf(key).orElse(null);
+        if (mode == null || (mode == StripeConnectionService.Mode.LIVE && !liveWriteKeys.contains(key.hashCode()))) {
             throw new LiveWriteRefusedException();
         }
     }
 
     public static class LiveWriteRefusedException extends RuntimeException {
         LiveWriteRefusedException() {
-            super("Live invoices are switched off. Use test mode.");
+            super("Live invoices are switched off. Turn them on in Stripe settings, or use test mode.");
         }
     }
 

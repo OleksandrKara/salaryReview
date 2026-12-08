@@ -112,7 +112,7 @@ public class AgreementReminderService {
                 jdbc.update("UPDATE agreements SET reminded_at = ?, reminder_count = reminder_count + 1 WHERE id = ?",
                         Timestamp.from(now), d.id());
                 jdbc.update("INSERT INTO lead_events (lead_id, business_id, type, text, created_by) VALUES (?, ?, 'CONTRACT', ?, ?)",
-                        d.leadId(), businessId, "Напоминание в Telegram: договор не подписан уже " + hours + " ч", "system");
+                        d.leadId(), businessId, "Telegram reminder: agreement unsigned for " + hours + " h", "system");
                 sent++;
             }
         }

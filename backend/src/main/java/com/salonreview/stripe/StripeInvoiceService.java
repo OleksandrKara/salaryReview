@@ -31,7 +31,7 @@ import java.util.regex.Pattern;
 
 /**
  * Invoices of Academy students, made from the lead card and emailed by Stripe itself. The caller has already checked
- * that the lead belongs to the business. Only test keys can create anything ({@link StripeApi#requireTestKey}).
+ * that the lead belongs to the business. A live key can create things only while the owner's "Live invoices" switch is on.
  */
 @Service
 public class StripeInvoiceService {
@@ -117,7 +117,8 @@ public class StripeInvoiceService {
     /** Why nothing can be sent now: {@code NO_KEY}, {@code LIVE} or {@code null}. */
     public String blocked(long businessId) {
         if (connections.activeKey(businessId).isEmpty()) return "NO_KEY";
-        return connections.get(businessId).activeMode() == StripeConnectionService.Mode.LIVE ? "LIVE" : null;
+        var settings = connections.get(businessId);
+        return settings.activeMode() == StripeConnectionService.Mode.LIVE && !settings.liveInvoicesEnabled() ? "LIVE" : null;
     }
 
     public List<Invoice> list(long businessId, long leadId) {
@@ -230,14 +231,15 @@ public class StripeInvoiceService {
             throw new StripeInvoiceException(HttpStatus.CONFLICT, "DUPLICATE",
                     "An invoice like this already exists for this student. Confirm to send one more.");
         }
+        boolean live = connections.get(businessId).activeMode() == StripeConnectionService.Mode.LIVE;
         long id;
         try {
             id = jdbc.queryForObject("""
                     INSERT INTO stripe_invoice (business_id, lead_id, agreement_id, request_id, livemode, kind, status,
                         student_name, student_email, course_name, amount_cents, discount_cents, discount_reason,
                         payment_methods, due_date, created_by, created_at)
-                    VALUES (?, ?, ?, ?, FALSE, ?, 'CREATING', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
-                    """, Long.class, businessId, leadId, form.agreementId(), requestId, p.kind().name(), p.studentName(),
+                    VALUES (?, ?, ?, ?, ?, ?, 'CREATING', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+                    """, Long.class, businessId, leadId, form.agreementId(), requestId, live, p.kind().name(), p.studentName(),
                     p.studentEmail(), p.courseName(), p.totalCents(), p.discountCents(),
                     p.discountCents() > 0 ? form.discountReason().trim() : null, String.join(",", p.paymentMethods()),
                     Date.valueOf(p.dueDate()), by, now());
@@ -271,7 +273,7 @@ public class StripeInvoiceService {
             discard(key, id, invoiceId);
             throw e;
         }
-        event(businessId, leadId, false, "счёт создан: " + describe(p.kind(), p.courseName(), p.totalCents()), by);
+        event(businessId, leadId, live, "invoice created: " + describe(p.kind(), p.courseName(), p.totalCents()), by);
         try {
             deliver(key, id, attempt + "-send", by);
         } catch (StripeInvoiceException e) {
@@ -294,9 +296,9 @@ public class StripeInvoiceService {
         Row row = rows("id = ?", id).get(0);
         ok(api.post(key, "/v1/invoices/" + row.stripeId() + "/send", Map.of(), idempotencyKey), "send the invoice");
         jdbc.update("UPDATE stripe_invoice SET sent_at = ?, last_error = NULL WHERE id = ?", now(), id);
-        event(row.businessId(), row.leadId(), row.invoice().livemode(), "счёт отправлен на " + row.invoice().studentEmail()
+        event(row.businessId(), row.leadId(), row.invoice().livemode(), "invoice sent to " + row.invoice().studentEmail()
                 + ": " + describe(row.invoice().kind(), row.invoice().courseName(), row.invoice().amountCents())
-                + ", оплатить до " + row.invoice().dueDate(), by);
+                + ", due " + row.invoice().dueDate(), by);
     }
 
     public Invoice voidInvoice(long businessId, long leadId, long id, String by) {
@@ -316,7 +318,7 @@ public class StripeInvoiceService {
             return current;
         }
         if (jdbc.update("UPDATE stripe_invoice SET status = 'VOID' WHERE id = ? AND status = 'OPEN'", id) > 0) {
-            event(businessId, leadId, row.invoice().livemode(), "счёт отозван: "
+            event(businessId, leadId, row.invoice().livemode(), "invoice voided: "
                     + describe(row.invoice().kind(), row.invoice().courseName(), row.invoice().amountCents()), by);
         }
         return require(businessId, leadId, id).invoice();
@@ -354,14 +356,14 @@ public class StripeInvoiceService {
                 Instant paidAt = at > 0 ? Instant.ofEpochSecond(at) : clock.instant();
                 if (jdbc.update("UPDATE stripe_invoice SET status = 'PAID', paid_at = ?, last_error = NULL "
                         + "WHERE id = ? AND status <> 'PAID'", Timestamp.from(paidAt), row.invoice().id()) > 0) {
-                    event(row.businessId(), row.leadId(), live, "счёт оплачен: " + what, "Stripe");
+                    event(row.businessId(), row.leadId(), live, "invoice paid: " + what, "Stripe");
                     paid(row);
                 }
             }
             case "void" -> {
                 if (jdbc.update("UPDATE stripe_invoice SET status = 'VOID' WHERE id = ? AND status = 'OPEN'",
                         row.invoice().id()) > 0) {
-                    event(row.businessId(), row.leadId(), live, "счёт отозван: " + what, "Stripe");
+                    event(row.businessId(), row.leadId(), live, "invoice voided: " + what, "Stripe");
                 }
             }
             case "uncollectible" -> jdbc.update("UPDATE stripe_invoice SET status = 'UNCOLLECTIBLE' WHERE id = ? "
@@ -369,7 +371,7 @@ public class StripeInvoiceService {
             case "open" -> {
                 if (row.invoice().dueDate().isBefore(today()) && jdbc.update("UPDATE stripe_invoice SET overdue_at = ? "
                         + "WHERE id = ? AND status = 'OPEN' AND overdue_at IS NULL", now(), row.invoice().id()) > 0) {
-                    event(row.businessId(), row.leadId(), live, "счёт просрочен: " + what, "Stripe");
+                    event(row.businessId(), row.leadId(), live, "invoice overdue: " + what, "Stripe");
                 }
             }
             default -> {
@@ -380,7 +382,7 @@ public class StripeInvoiceService {
     /** Runs once when an invoice turns paid. */
     private void paid(Row row) {
         String test = row.invoice().livemode() ? "" : "[TEST] ";
-        telegram.sendHtmlAlert(row.businessId(), test + "💵 <b>Оплачено</b>: "
+        telegram.sendHtmlAlert(row.businessId(), test + "💵 <b>Paid</b>: "
                         + TelegramNotificationService.escapeHtml(row.invoice().studentName()) + ", "
                         + StripeMoney.format(row.invoice().amountCents(), "usd") + ", "
                         + TelegramNotificationService.escapeHtml(row.invoice().courseName()),
@@ -393,7 +395,7 @@ public class StripeInvoiceService {
                 .stream().findFirst().orElse(null);
         if (row == null || "CREATING".equals(row.invoice().status())) return;
         if ("invoice.payment_failed".equals(type) && "open".equals(invoice.path("status").asText())) {
-            event(businessId, row.leadId(), row.invoice().livemode(), "оплата счёта не прошла: "
+            event(businessId, row.leadId(), row.invoice().livemode(), "invoice payment failed: "
                     + describe(row.invoice().kind(), row.invoice().courseName(), row.invoice().amountCents()), "Stripe");
         }
         if ("invoice.sent".equals(type)) {
@@ -446,12 +448,13 @@ public class StripeInvoiceService {
 
     private String writeKey(long businessId) {
         String key = connections.activeKey(businessId).orElseThrow(() -> noKey());
-        StripeApi.requireTestKey(key);
+        // A live key may change things only while the owner's switch is on; the gate in StripeApi refuses it otherwise.
+        api.setLiveWrites(key, connections.liveInvoicesEnabled(businessId));
         return key;
     }
 
     private static void requireOpen(Row row) {
-        if (!"OPEN".equals(row.invoice().status()) || row.invoice().livemode()) {
+        if (!"OPEN".equals(row.invoice().status())) {
             throw new StripeInvoiceException(HttpStatus.CONFLICT, "NOT_OPEN", "This invoice is not open");
         }
     }
@@ -546,9 +549,9 @@ public class StripeInvoiceService {
 
     static String describe(Kind kind, String course, long cents) {
         String name = switch (kind) {
-            case DEPOSIT -> "депозит";
-            case BALANCE -> "остаток";
-            case CUSTOM -> "сумма";
+            case DEPOSIT -> "deposit";
+            case BALANCE -> "balance";
+            case CUSTOM -> "amount";
         };
         return name + " " + StripeMoney.format(cents, "usd") + ", " + course;
     }

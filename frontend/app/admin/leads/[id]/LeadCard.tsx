@@ -109,7 +109,7 @@ function adsJourney(lead: Lead, language: Language | null): string {
   });
 }
 
-type Kind = 'contact' | 'sms' | 'email' | 'visit' | 'note' | 'system';
+type Kind = 'contact' | 'sms' | 'email' | 'visit' | 'square' | 'stripe' | 'agreement' | 'note' | 'system';
 function apptNotes(a: { sellerNote?: string | null; customerNote?: string | null }, language: Language | null) {
   return [
     a.sellerNote ? { label: t(language, 'crmApptNote'), text: a.sellerNote } : null,
@@ -120,16 +120,17 @@ function apptNotes(a: { sellerNote?: string | null; customerNote?: string | null
 type Item = {
   key: string; at: string; kind: Kind; label: string; text?: string | null; by?: string | null;
   touchId?: number; payload?: Record<string, string> | null; attribution?: Record<string, string> | null; inbound?: boolean; emailId?: number;
-  media?: string[]; opened?: boolean; clicked?: boolean; hasContent?: boolean; apptNotes?: { label: string; text: string }[]; tone?: string; future?: boolean; openDetails?: boolean;
+  badge?: string; media?: string[]; opened?: boolean; clicked?: boolean; hasContent?: boolean; apptNotes?: { label: string; text: string }[]; tone?: string; future?: boolean; openDetails?: boolean;
 };
 type PanelTab = 'timeline' | 'notes' | 'visits' | 'images' | 'emails' | 'web';
 type Filter = 'all' | Kind;
-const FILTERS: { id: Filter; key: 'crmFilterAll' | 'crmFilterContacts' | 'crmFilterMessages' | 'crmFilterEmails' | 'crmFilterVisits' | 'crmFilterNotes' | 'crmFilterSystem' }[] = [
+const FILTERS: { id: Filter; key: 'crmFilterAll' | 'crmFilterContacts' | 'crmFilterMessages' | 'crmFilterEmails' | 'crmFilterVisits' | 'crmFilterSquare' | 'crmFilterStripe' | 'crmFilterAgreements' | 'crmFilterNotes' | 'crmFilterSystem' }[] = [
   { id: 'all', key: 'crmFilterAll' }, { id: 'contact', key: 'crmFilterContacts' }, { id: 'sms', key: 'crmFilterMessages' },
-  { id: 'email', key: 'crmFilterEmails' }, { id: 'visit', key: 'crmFilterVisits' }, { id: 'note', key: 'crmFilterNotes' }, { id: 'system', key: 'crmFilterSystem' },
+  { id: 'email', key: 'crmFilterEmails' }, { id: 'visit', key: 'crmFilterVisits' }, { id: 'square', key: 'crmFilterSquare' }, { id: 'stripe', key: 'crmFilterStripe' },
+  { id: 'agreement', key: 'crmFilterAgreements' }, { id: 'note', key: 'crmFilterNotes' }, { id: 'system', key: 'crmFilterSystem' },
 ];
 const DOT: Record<Kind, string> = {
-  contact: 'bg-blue-500', sms: 'bg-emerald-500', email: 'bg-violet-500', visit: 'bg-teal-600', note: 'bg-amber-500', system: 'bg-zinc-400',
+  contact: 'bg-blue-500', sms: 'bg-emerald-500', email: 'bg-violet-500', visit: 'bg-teal-600', square: 'bg-sky-600', stripe: 'bg-indigo-600', agreement: 'bg-rose-500', note: 'bg-amber-500', system: 'bg-zinc-400',
 };
 const PAGE = 25;
 
@@ -254,7 +255,8 @@ export default function LeadCard({ initial, language = null, stopFunnel = null, 
         text = r ? `${t(language, 'leadEventNOFOLLOWUP')}: ${t(language, `remSkip_${r}` as 'remSkip_ARRANGED')}` : t(language, 'leadEventNOFOLLOWUP');
       }
       else if (x.type === 'REACHED_OUT' && x.text) text = `${t(language, 'crmNextCheckIn')} ${x.text} ${t(language, 'crmDaysShort')}`;
-      return { key: `e${x.id}`, at: x.createdAt, kind: manual ? 'note' : 'system', label, text, by: x.createdBy };
+      const kind: Kind = manual ? 'note' : x.type === 'PAYMENT' ? 'stripe' : x.type === 'CONTRACT' ? 'agreement' : 'system';
+      return { key: `e${x.id}`, at: x.createdAt, kind, label, text, by: x.createdBy, badge: kind === 'stripe' ? (x.text?.startsWith('Stripe (test)') ? 'Stripe test' : 'Stripe') : undefined };
     }),
     ...data.sms.map((m): Item => ({
       key: `s${m.id}`, at: m.at, kind: 'sms', inbound: m.direction === 'INBOUND', label: t(language, m.direction === 'INBOUND' ? 'crmSmsIn' : 'crmSmsOut'), text: m.body, media: m.media.map((x) => x.url),
@@ -269,7 +271,7 @@ export default function LeadCard({ initial, language = null, stopFunnel = null, 
       future: new Date(a.startAt).getTime() > now, tone: apptTone(a.status), apptNotes: apptNotes(a, language),
     })),
     ...(data.payments ?? []).map((p): Item => ({
-      key: `p${p.id}`, at: p.at, kind: 'visit', label: t(language, 'crmPaymentEvent'),
+      key: `p${p.id}`, at: p.at, kind: 'square', badge: 'Square', label: t(language, 'crmPaymentEvent'),
       text: [money(p.amount), p.tip > 0 ? `+ ${money(p.tip)} ${t(language, 'crmTips')}` : null, p.description].filter(Boolean).join(' · '),
     })),
     ...funnelList.flatMap((f) => [
@@ -587,6 +589,7 @@ export default function LeadCard({ initial, language = null, stopFunnel = null, 
                       <div className="flex flex-wrap items-center gap-x-2 text-xs text-zinc-500">
                         <span className={r.kind === 'note' ? 'font-semibold text-zinc-800' : r.tone === 'us' ? 'rounded bg-red-600 px-1.5 py-0.5 font-semibold text-white' : r.tone === 'bad' ? 'rounded bg-red-100 px-1.5 py-0.5 font-semibold text-red-800' : 'text-zinc-700'}>{r.label}</span>
                         <span className="tabular-nums">{timeOnly(r.at, language)}</span>
+                        {r.badge && <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${r.kind === 'stripe' ? 'bg-indigo-50 text-indigo-800' : 'bg-sky-50 text-sky-800'}`}>{r.badge}</span>}
                         {r.by && <span>{r.by}</span>}
                         {r.future && <span className="rounded bg-teal-100 px-1.5 text-teal-800">{t(language, 'crmNextVisit')}</span>}
                       </div>
