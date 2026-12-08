@@ -291,4 +291,21 @@ class StripeInvoiceServiceTest {
         repeat.save(b, new StripeReminderService.Settings(false, 48, 24));
         assertThat(repeat.remind(b)).isZero();
     }
+
+    @Test
+    @DisplayName("when the draft cannot be deleted the row is kept and later picked up as an open invoice")
+    void undeletableDraftIsKept() {
+        stripe.failPath = "/v1/invoices/in_1";
+        assertThatThrownBy(() -> service.create(b, lead, deposit("request-0001", false), "alex"))
+                .isInstanceOf(StripeInvoiceException.class);
+        assertThat(service.list(b, lead)).singleElement().satisfies(i -> assertThat(i.status()).isEqualTo("CREATING"));
+
+        stripe.failPath = null;
+        stripe.invoices.get("in_1").status = "open";
+        jdbc.update("UPDATE stripe_invoice SET created_at = ? WHERE lead_id = ?",
+                java.sql.Timestamp.from(NOW.minusSeconds(3600)), lead);
+        service.pollOpen();
+
+        assertThat(service.list(b, lead)).singleElement().satisfies(i -> assertThat(i.status()).isEqualTo("OPEN"));
+    }
 }
