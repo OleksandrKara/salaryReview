@@ -1,4 +1,4 @@
-import type { RomiBreakdown } from './romi';
+import type { DivisionResult, RomiBreakdown } from './romi';
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const days1 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
@@ -12,6 +12,27 @@ function Row({ label, value, minus, strong, note }: { label: string; value: numb
       </dt>
       <dd className="shrink-0 tabular-nums">{minus && value !== 0 ? '\u2212' : ''}{usd.format(Math.abs(value))}</dd>
     </div>
+  );
+}
+
+/** The same steps for one division, or for all of them added up. */
+export function DivisionBreakdownView({ r }: { r: DivisionResult }) {
+  return (
+    <details className="mt-2 text-xs" data-testid="romi-breakdown">
+      <summary className="cursor-pointer py-1 font-medium text-zinc-700">Show calculation</summary>
+      <dl className="mt-1 text-sm">
+        <Row label="Collected and left to collect" value={r.revenue} strong />
+        {r.lines.map((l) => <Row key={l.label} label={l.label} value={l.value} minus />)}
+        <Row label="Agency fee share" value={r.agency} minus />
+        <Row label="Ad spend" value={r.spend} minus />
+        <Row label="Left after ad spend" value={r.profit} strong />
+        <div className="flex items-baseline justify-between gap-3 pt-1 font-semibold text-zinc-900">
+          <dt>ROMI = left after ad spend / ad spend</dt>
+          <dd className="tabular-nums">{r.romi === null ? '-' : `${r.romi.toFixed(0)}%`}</dd>
+        </div>
+      </dl>
+      {r.missing.length > 0 && <p className="mt-2 text-amber-700">Not set and not subtracted: {r.missing.join(', ')}.</p>}
+    </details>
   );
 }
 

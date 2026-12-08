@@ -52,3 +52,37 @@ test('the breakdown says when the agency fee is left out and when there is no sp
   assert.equal(noDates.agency, 0);
   assert.equal(R.romiBreakdown(1000, 0, 0, 2, withFee, 10).romi, null);
 });
+
+const figures = (o) => ({ spend: 0, leads: 0, payers: 0, collected: 0, returningCollected: 0, stripeRevenue: 0, stripePayments: 0, left: 0, leftLeads: 0, procedures: 0, ...o });
+const unset = { processingPct: 2.9, processingFixed: 0.3, materialPerStudent: null, instructorPct: null };
+const rows = [
+  { key: 'SERVICES', figures: figures({ spend: 900.33, leads: 20, payers: 6, collected: 3000.5, procedures: 5 }), assumptions: null },
+  { key: 'ACADEMY', figures: figures({ spend: 300.34, leads: 4, payers: 1, collected: 1000.5, stripeRevenue: 1000.5, stripePayments: 1, procedures: 1 }), assumptions: unset },
+];
+
+test('divisions add up to the total and share the agency fee by spend', () => {
+  const out = R.divisionResults(rows, { ...m, agencyMonthly: 700 }, 365.25 / 12);
+  const total = R.totalResult(out);
+  assert.ok(Math.abs(out[0].agency + out[1].agency - 700) < 1e-9);
+  assert.ok(Math.abs(out[0].agency / out[1].agency - 900.33 / 300.34) < 1e-9);
+  assert.ok(Math.abs(total.profit - (out[0].profit + out[1].profit)) < 1e-9);
+  assert.ok(Math.abs(total.revenue - 4001) < 1e-9);
+  assert.deepEqual(out[1].missing, ['kit per student', 'instructor share']);
+  // The steps of "Show calculation" add up to the profit.
+  const steps = total.revenue - total.lines.reduce((t, l) => t + l.value, 0) - total.agency - total.spend;
+  assert.ok(Math.abs(steps - total.profit) < 1e-9);
+  for (const pick of [(r) => r.spend, (r) => r.revenue, (r) => r.profit]) {
+    assert.equal(R.roundToSum(out.map(pick)).reduce((a, b) => a + b, 0), Math.round(pick(total)));
+  }
+});
+
+test('services alone matches the single business formula', () => {
+  const [s] = R.divisionResults([rows[0]], { ...m, agencyMonthly: 700 }, 7);
+  assert.ok(Math.abs(s.romi - R.romiPercent(3000.5, 900.33, 5, { ...m, agencyMonthly: 700 }, 7)) < 1e-9);
+});
+
+test('without saved assumptions Services costs are listed as not set and no agency fee is invented', () => {
+  const out = R.divisionResults(rows, null, 365.25 / 12);
+  assert.equal(out[0].agency + out[1].agency, 0);
+  assert.deepEqual(out[0].missing, ['materials', 'master share', 'Square fee']);
+});

@@ -2707,6 +2707,24 @@ export interface GooglePpcData {
   customers: GooglePpcCustomer[];
   unattributed: { smsTaps: number; callTaps: number; consultations: number; forms: number; ringostatCalls: number; smsReceived: number };
   googleByEvent: Record<string, number>;
+  /** Conversions with no campaign, which cannot be split; only set on a one-division report. */
+  notSplit?: { smsTaps: number; callTaps: number; consultations: number; forms: number; ringostatCalls: number; smsReceived: number } | null;
+}
+
+export interface DivisionFigures {
+  spend: number; clicks: number; leads: number; payers: number; collected: number; returningCollected: number; returningPayers: number;
+  stripeRevenue: number; stripePayments: number; left: number; leftLeads: number; procedures: number; campaignMismatch: number;
+}
+/** null fields are "not set". */
+export interface DivisionAssumptions { processingPct: number | null; processingFixed: number | null; materialPerStudent: number | null; instructorPct: number | null; updatedBy?: string | null }
+export interface DivisionRow { key: string; name: string; current: DivisionFigures; previous: DivisionFigures | null; assumptions: DivisionAssumptions | null }
+export interface DivisionCampaign { campaignId: number; name: string; division: string; auto: boolean; spend: number }
+export interface DivisionReport {
+  divisions: DivisionRow[];
+  campaigns: DivisionCampaign[];
+  unmatched: { count: number; amount: number; allCount: number; allAmount: number } | null;
+  previousFrom: string | null;
+  previousTo: string | null;
 }
 
 export interface GooglePpcCustomer {

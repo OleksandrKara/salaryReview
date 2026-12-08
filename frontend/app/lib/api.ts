@@ -102,6 +102,8 @@ import type {
   Margins,
   AdLeadRow,
   GooglePpcData,
+  DivisionAssumptions,
+  DivisionReport,
   MarketingLandingPage,
   RagCitation,
   RagDocumentSummary,
@@ -765,10 +767,11 @@ export const api = {
     return proxyGet<MarketingConversionsData>(`/api/owner/marketing/conversions?${params.toString()}`);
   },
 
-  getGooglePpc: (from?: string, to?: string) => {
+  getGooglePpc: (from?: string, to?: string, division?: string) => {
     const params = new URLSearchParams();
     if (from) params.set('from', from);
     if (to) params.set('to', to);
+    if (division) params.set('division', division);
     return proxyGet<GooglePpcData>(`/api/owner/marketing/google-ppc?${params.toString()}`);
   },
 
@@ -794,17 +797,34 @@ export const api = {
     return proxyGet<MarketingCac>(`/api/owner/marketing/cac?${params.toString()}`);
   },
 
-  getGooglePpcMoney: (from?: string, to?: string) => {
+  getGooglePpcDivisions: (from?: string, to?: string) => {
     const params = new URLSearchParams();
     if (from) params.set('from', from);
     if (to) params.set('to', to);
+    return proxyGet<DivisionReport>(`/api/owner/marketing/google-ppc/divisions?${params.toString()}`);
+  },
+  assignCampaignDivision: async (campaignId: number, division: string | null): Promise<void> => {
+    const res = await fetch('/api/owner/marketing/google-ppc/campaign-division', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ campaignId, division }) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  },
+  saveDivisionAssumptions: async (key: string, a: DivisionAssumptions): Promise<void> => {
+    const res = await fetch(`/api/margins/divisions/${encodeURIComponent(key)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(a) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  },
+
+  getGooglePpcMoney: (from?: string, to?: string, division?: string) => {
+    const params = new URLSearchParams();
+    if (from) params.set('from', from);
+    if (to) params.set('to', to);
+    if (division) params.set('division', division);
     return proxyGet<AdLeadMoney>(`/api/owner/marketing/google-ppc/money?${params.toString()}`);
   },
 
-  getGooglePpcLeads: (from?: string, to?: string) => {
+  getGooglePpcLeads: (from?: string, to?: string, division?: string) => {
     const params = new URLSearchParams();
     if (from) params.set('from', from);
     if (to) params.set('to', to);
+    if (division) params.set('division', division);
     return proxyGet<AdLeadRow[]>(`/api/owner/marketing/google-ppc/leads?${params.toString()}`);
   },
 

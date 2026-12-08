@@ -150,6 +150,7 @@ public class SecurityConfig {
                         // contacts, funnel, ads report, LTV, SEO, AI) and every write stays OWNER-only.
                         .requestMatchers(HttpMethod.GET, "/api/owner/marketing/google-ppc",
                                 "/api/owner/marketing/google-ppc/leads", "/api/owner/marketing/google-ppc/money",
+                                "/api/owner/marketing/google-ppc/divisions",
                                 "/api/owner/marketing/leads/*",
                                 "/api/owner/marketing/lost-report", "/api/owner/marketing/lost-report/campaigns")
                                 .hasAnyRole("OWNER", "ADS_MANAGER")

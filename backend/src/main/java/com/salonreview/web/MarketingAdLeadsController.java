@@ -25,7 +25,14 @@ public class MarketingAdLeadsController {
 
     private final com.salonreview.marketing.MarketingCacService cac;
 
-    public MarketingAdLeadsController(AdLeadsService ads, LeadFollowUpService leads, com.salonreview.marketing.MarketingCacService cac) {
+    private final com.salonreview.marketing.DivisionReportService report;
+    private final com.salonreview.marketing.DivisionService divisions;
+
+    public MarketingAdLeadsController(AdLeadsService ads, LeadFollowUpService leads, com.salonreview.marketing.MarketingCacService cac,
+                                      com.salonreview.marketing.DivisionReportService report,
+                                      com.salonreview.marketing.DivisionService divisions) {
+        this.report = report;
+        this.divisions = divisions;
         this.ads = ads;
         this.leads = leads;
         this.cac = cac;
@@ -43,16 +50,36 @@ public class MarketingAdLeadsController {
     @GetMapping("/google-ppc/leads")
     public List<AdLeadsService.LeadRow> googleLeads(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return ads.googleLeads(from, to);
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) String division) {
+        return ads.googleLeads(from, to, report.normalize(division));
     }
 
     /** Left to collect for Google Ads leads with a procedure booked ahead, and collected / left per campaign. */
     @GetMapping("/google-ppc/money")
     public AdLeadsService.Money money(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) String division) {
+        return ads.money(from, to, report.normalize(division));
+    }
+
+    /** The "By division" table and which campaign belongs where. */
+    @GetMapping("/google-ppc/divisions")
+    public com.salonreview.marketing.DivisionReportService.Report divisions(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return ads.money(from, to);
+        return report.report(from, to);
+    }
+
+    public record CampaignDivision(long campaignId, String division) {}
+
+    /** Owner only (not in the ads manager's allow list). A null division returns the campaign to the automatic rule. */
+    @org.springframework.web.bind.annotation.PutMapping("/google-ppc/campaign-division")
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    public void assignCampaign(@org.springframework.web.bind.annotation.RequestBody CampaignDivision body,
+                               org.springframework.security.core.Authentication auth) {
+        divisions.assign(body.campaignId(), body.division(), auth == null ? null : auth.getName());
     }
 
     @GetMapping("/leads/{id}")

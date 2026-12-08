@@ -90,7 +90,19 @@ public class MarketingConversionsService {
         }
     }
 
+    /**
+     * One division's slice of the report. Campaigns are matched by id, people by their Square customer id, landing pages
+     * by slug; Academy request forms always belong to the Academy.
+     */
+    public record Scope(java.util.function.LongPredicate campaign, java.util.function.Predicate<String> customer,
+                        java.util.function.Predicate<String> page, boolean forms) {}
+
     public GooglePpcDto googlePpc(LocalDate periodFrom, LocalDate periodTo) {
+        return googlePpc(periodFrom, periodTo, null);
+    }
+
+    /** {@code scope} null is the whole business. */
+    public GooglePpcDto googlePpc(LocalDate periodFrom, LocalDate periodTo, Scope scope) {
         Long businessId = businessContext.id();
         ZoneId zone = resolveZone();
         Agg total = new Agg();
@@ -106,7 +118,15 @@ public class MarketingConversionsService {
             if (id.isEmpty()) continue;
             PageResult r = compute(businessId, lp.slug(), id.get(), periodFrom, periodTo, zone);
             Agg g = r.agg().get(GOOGLE);
-            total.views += g.views; total.sms += g.sms; total.calls += g.calls; total.consultations += g.consultations;
+            if (scope != null) {
+                r.googlePaid().keySet().removeIf(c -> !scope.customer().test(c));
+                r.googleDeposit().removeIf(c -> !scope.customer().test(c));
+                r.googleDrafts().keySet().removeIf(c -> !scope.customer().test(c));
+            }
+            boolean pageInScope = scope == null || scope.page().test(lp.slug());
+            if (pageInScope) {
+                total.views += g.views; total.sms += g.sms; total.calls += g.calls; total.consultations += g.consultations;
+            }
             r.googlePaid().forEach((c, amt) -> paid.merge(c, amt, BigDecimal::max));
             deposit.addAll(r.googleDeposit());
             r.googleDrafts().forEach((c, d) -> drafts.merge(c, d, (a, b) -> b.total().compareTo(a.total()) > 0 ? b : a));
@@ -114,7 +134,7 @@ public class MarketingConversionsService {
                 long[] c = perCampaign.computeIfAbsent(k, x -> new long[6]);
                 for (int i = 0; i < 3; i++) c[i] += v[i];
             });
-            if (g.views > 0 || g.consultations > 0 || g.revenue.signum() > 0) {
+            if (pageInScope && (g.views > 0 || g.consultations > 0 || g.revenue.signum() > 0)) {
                 pages.add(new GooglePpcDto.PageResults(lp.slug(), lp.name(), g.views, g.sms, g.calls,
                         g.consultations, g.deposits, g.full, g.revenue, 0, 0));
             }
@@ -142,7 +162,7 @@ public class MarketingConversionsService {
         for (String text : callTexts) perCampaign.computeIfAbsent(text == null || text.isBlank() ? "" : "name:" + text, x -> new long[6])[4]++;
         List<String> smsTexts = repository.googleSmsReceived(businessId, formsFrom, formsTo);
         for (String text : smsTexts) perCampaign.computeIfAbsent(text == null || text.isBlank() ? "" : "name:" + text, x -> new long[6])[5]++;
-        if (!formTexts.isEmpty()) {
+        if (!formTexts.isEmpty() && (scope == null || scope.forms())) {
             int at = -1;
             for (int i = 0; i < pages.size(); i++) if (AdLeadsService.PAGE_ACADEMY.equals(pages.get(i).slug())) at = i;
             if (at >= 0) {
@@ -159,11 +179,13 @@ public class MarketingConversionsService {
 
         LocalDate from = periodFrom;
         var campaigns = repository.findGoogleAdsCampaigns(businessId, from, periodTo);
+        if (scope != null) campaigns = campaigns.stream().filter(c -> scope.campaign().test(c.campaignId())).toList();
         // What Google Ads itself counts per GA4 event ("AnnaKara GA4 (web) sms_click" is shown as sms_click) so every number on the
         // page can be checked against the Ads or Analytics screens.
         Map<Long, Map<String, Double>> googleByCampaign = new HashMap<>();
         Map<String, Double> googleTotals = new java.util.TreeMap<>();
         for (var row : repository.googleConversionsByAction(businessId, periodFrom, periodTo)) {
+            if (scope != null && !scope.campaign().test(row.campaignId())) continue;
             String event = row.actionName().replaceFirst("^.*\\(web\\)\\s*", "");
             googleByCampaign.computeIfAbsent(row.campaignId(), x -> new java.util.TreeMap<>()).merge(event, row.conversions(), Double::sum);
             googleTotals.merge(event, row.conversions(), Double::sum);
@@ -179,16 +201,36 @@ public class MarketingConversionsService {
                 .filter(k -> k.startsWith("name:")).map(k -> k.substring(5)).toList(), repository.googleAdsCampaignNames(businessId));
         Map<Long, long[]> byId = new HashMap<>();
         long[] unattributed = new long[6];
+        // Events with no campaign at all cannot be split by division; they are counted apart and only "All" includes them.
+        long[] notSplit = new long[6];
         perCampaign.forEach((key, v) -> {
             Long id = key.startsWith("id:") ? Long.valueOf(key.substring(3)) : key.startsWith("name:") ? idOfText.get(key.substring(5)) : null;
             long[] into = id != null && inPeriod.contains(id) ? byId.computeIfAbsent(id, x -> new long[6]) : unattributed;
-            for (int i = 0; i < 6; i++) into[i] += v[i];
+            for (int i = 0; i < 6; i++) {
+                if (scope == null) {
+                    into[i] += v[i];
+                } else if (i == 3) {
+                    // Forms are Academy requests whatever campaign brought them.
+                    if (scope.forms()) (id != null && scope.campaign().test(id) ? into : unattributed)[i] += v[i];
+                } else if (id == null) {
+                    notSplit[i] += v[i];
+                } else if (scope.campaign().test(id)) {
+                    into[i] += v[i];
+                }
+            }
         });
         for (var c : campaigns) {
             cost += c.costMicros(); imps += c.impressions(); clicks += c.clicks(); conv += c.conversions();
             long[] k = byId.getOrDefault(c.campaignId(), new long[6]);
             out.add(new GooglePpcDto.Campaign(c.campaignId(), c.name(), c.status(), micros(c.costMicros()),
                     c.impressions(), c.clicks(), c.conversions(), k[0], k[1], k[2], k[3], k[4], k[5], googleByCampaign.getOrDefault(c.campaignId(), Map.of())));
+        }
+        if (scope != null) {
+            // The headline numbers of a division are its campaigns plus its campaigns without spend in the period.
+            long[] sum = unattributed.clone();
+            byId.values().forEach(v -> { for (int i = 0; i < 6; i++) sum[i] += v[i]; });
+            results = new GooglePpcDto.Results(total.views, sum[0], sum[1], sum[2], deposit.size(), full, paid.size(), revenue,
+                    sum[3], sum[4], sum[5]);
         }
         var names = new HashMap<String, MarketingConversionsRepository.CustomerRow>();
         repository.findCustomers(businessId, drafts.keySet()).forEach(c -> names.put(c.customerId(), c));
@@ -209,7 +251,11 @@ public class MarketingConversionsService {
         });
         customers.sort((x, y) -> y.total().compareTo(x.total()));
         return new GooglePpcDto(!campaigns.isEmpty(), micros(cost), imps, clicks, conv, results, out, pages, customers,
-                new GooglePpcDto.Counts(unattributed[0], unattributed[1], unattributed[2], unattributed[3], unattributed[4], unattributed[5]), googleTotals);
+                counts(unattributed), googleTotals, scope == null ? null : counts(notSplit));
+    }
+
+    private static GooglePpcDto.Counts counts(long[] c) {
+        return new GooglePpcDto.Counts(c[0], c[1], c[2], c[3], c[4], c[5]);
     }
 
     private PageResult compute(Long businessId, String slug, UUID pageId, LocalDate periodFrom, LocalDate periodTo, ZoneId zone) {

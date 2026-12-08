@@ -17,7 +17,9 @@ public record GooglePpcDto(
         List<PageResults> pages,
         List<PayingCustomer> customers,
         Counts unattributed,
-        Map<String, Double> googleByEvent
+        Map<String, Double> googleByEvent,
+        /** Conversions with no campaign, which cannot be split; only set on a one-division report. */
+        Counts notSplit
 ) {
     public record Results(long visitors, long smsTaps, long callTaps, long consultations, long deposits,
                           long fullPayments, long payingCustomers, BigDecimal revenue, long forms, long ringostatCalls, long smsReceived) {}
