@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { api } from '../../../lib/api';
 import type { DivisionAssumptions, DivisionReport, DivisionRow, Margins } from '../../../lib/types';
-import { DEFAULT_AGENCY_MONTHLY, divisionResults, roundToSum, totalResult, type DivisionResult } from './romi';
+import { divisionResults, roundToSum, totalResult, type DivisionResult } from './romi';
 
 const usd0 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const usd2 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -23,8 +23,9 @@ export function DivisionSwitch({ divisions, value, onChange, disabled }: { divis
   );
 }
 
-function Verdict({ r }: { r: DivisionResult }) {
-  const [text, tone] = r.spend <= 0 ? ['No ad spend', 'bg-zinc-100 text-zinc-600']
+function Verdict({ r, costs }: { r: DivisionResult; costs: boolean }) {
+  const [text, tone] = !costs ? ['Set costs below', 'bg-amber-50 text-amber-800']
+    : r.spend <= 0 ? ['No ad spend', 'bg-zinc-100 text-zinc-600']
     : r.profit > 0 ? [r.missing.length ? '✓ Pays back (costs incomplete)' : '✓ Pays back', 'bg-emerald-50 text-emerald-800']
       : ['✕ Not paying back', 'bg-red-50 text-red-800'];
   return <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-medium leading-snug ${tone}`}>{text}</span>;
@@ -60,7 +61,10 @@ export function ByDivision({ report, margins, periodDays, selected }: { report: 
   const mismatch = report.divisions.reduce((t, d) => t + d.current.campaignMismatch, 0);
   const th = 'px-2 py-2 text-right font-medium';
   const td = 'px-2 py-2 text-right tabular-nums';
-  const profitTone = (r: DivisionResult) => (r.spend <= 0 ? 'text-zinc-900' : r.profit > 0 ? 'text-emerald-700' : 'text-red-700');
+  // No profit or percentage until the business has saved its costs (the same rule as the ROMI card).
+  const costs = margins !== null;
+  const per = (r: DivisionResult) => (!costs || r.perDollar === null ? '-' : signed(r.perDollar));
+  const profitTone = (r: DivisionResult) => (!costs || r.spend <= 0 ? 'text-zinc-900' : r.profit > 0 ? 'text-emerald-700' : 'text-red-700');
 
   return (
     <section aria-label="By division">
@@ -71,22 +75,22 @@ export function ByDivision({ report, margins, periodDays, selected }: { report: 
           <li key={r.key} className={`rounded-xl p-3 ring-1 ${r.key === 'ALL' ? 'bg-zinc-50 ring-zinc-300' : selected === r.key ? 'bg-white ring-2 ring-zinc-900' : 'bg-white ring-zinc-200'}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm font-semibold text-zinc-900">{name}</span>
-              <Verdict r={r} />
+              <Verdict r={r} costs={costs} />
             </div>
             <div className="mt-2 flex items-start justify-between gap-3">
               <div>
                 <div className="text-xs text-zinc-500">Profit after costs</div>
-                <div className={`text-xl font-semibold tabular-nums ${profitTone(r)}`}>{money(x.profit)}</div>
+                <div className={`text-xl font-semibold tabular-nums ${profitTone(r)}`}>{costs ? money(x.profit) : '-'}</div>
               </div>
               <div className="text-right">
                 <div className="text-xs text-zinc-500">Profit per $1 of ads</div>
-                <div className="text-xl font-semibold tabular-nums text-zinc-900">{r.perDollar === null ? '-' : signed(r.perDollar)}</div>
-                <Trend now={r.perDollar} before={x.before} />
+                <div className="text-xl font-semibold tabular-nums text-zinc-900">{per(r)}</div>
+                {costs && <Trend now={r.perDollar} before={x.before} />}
               </div>
             </div>
             <dl className="mt-2 grid grid-cols-3 gap-2 text-xs">
               {[['Spend', money(x.spend)], ['Leads', String(r.leads)], ['Paying', String(r.payers)], ['Revenue', money(x.revenue)],
-                ['CAC', r.cac === null ? '-' : money(r.cac)], ['ROAS', times(r.roas)], ['ROMI', pct(r.romi)]].map(([label, value]) => (
+                ['CAC', r.cac === null ? '-' : money(r.cac)], ['ROAS', times(r.roas)], ['ROMI', pct(costs ? r.romi : null)]].map(([label, value]) => (
                 <div key={label}><dt className="text-zinc-500">{label}</dt><dd className="font-medium tabular-nums text-zinc-900">{value}</dd></div>
               ))}
             </dl>
@@ -105,16 +109,16 @@ export function ByDivision({ report, margins, periodDays, selected }: { report: 
           <tbody>
             {rows.map(({ r, name, ...x }) => (
               <tr key={r.key} className={`border-t align-top ${r.key === 'ALL' ? 'border-zinc-300 bg-zinc-50 font-semibold' : selected === r.key ? 'border-zinc-100 bg-amber-50/60' : 'border-zinc-100'}`}>
-                <td className="px-2 py-2"><div className="font-medium text-zinc-900">{name}</div><Verdict r={r} /></td>
+                <td className="px-2 py-2"><div className="font-medium text-zinc-900">{name}</div><Verdict r={r} costs={costs} /></td>
                 <td className={td}>{money(x.spend)}</td>
                 <td className={td}>{r.leads}</td>
                 <td className={td}>{r.payers}</td>
                 <td className={td}>{money(x.revenue)}</td>
                 <td className={td}>{r.cac === null ? '-' : money(r.cac)}</td>
                 <td className={td}>{times(r.roas)}</td>
-                <td className={td}>{pct(r.romi)}</td>
-                <td className={`${td} font-semibold ${profitTone(r)}`}>{money(x.profit)}</td>
-                <td className={td}>{r.perDollar === null ? '-' : signed(r.perDollar)}<Trend now={r.perDollar} before={x.before} /></td>
+                <td className={td}>{pct(costs ? r.romi : null)}</td>
+                <td className={`${td} font-semibold ${profitTone(r)}`}>{costs ? money(x.profit) : '-'}</td>
+                <td className={td}>{per(r)}{costs && <Trend now={r.perDollar} before={x.before} />}</td>
               </tr>
             ))}
           </tbody>
@@ -122,7 +126,7 @@ export function ByDivision({ report, margins, periodDays, selected }: { report: 
       </div>
       <div className="mt-2 space-y-1 text-xs text-zinc-500">
         <p>
-          Profit after costs = revenue minus the costs below, the agency fee ({money(margins ? margins.agencyMonthly : DEFAULT_AGENCY_MONTHLY)} a month{margins ? '' : ', assumed'}, shared by ad spend{periodDays === 0 ? ', not charged for All time' : ''}) and the ad spend.
+          Profit after costs = revenue minus the costs below, the agency fee ({money(margins?.agencyMonthly ?? 0)} a month, shared by ad spend{periodDays === 0 ? ', not charged for All time' : ''}) and the ad spend.
           {report.previousFrom ? ` Compared with ${report.previousFrom} to ${report.previousTo}; those leads have had more time to pay.` : ' No comparison without a dated period.'}
         </p>
         {missing.length > 0 && <p className="text-amber-700">Not set, so profit looks higher than it is. {missing.join('. ')}.</p>}

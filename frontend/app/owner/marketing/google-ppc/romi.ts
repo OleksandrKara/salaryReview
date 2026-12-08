@@ -20,8 +20,31 @@ export function romiPercent(revenue: number, spend: number, procedures: number, 
   return ((profitAfterCosts(revenue, procedures, m, periodDays) - spend) / spend) * 100;
 }
 
-/** Used while the owner has saved no cost assumptions; shown as an estimate. */
-export const DEFAULT_AGENCY_MONTHLY = 700;
+/** Every number behind the ROMI card, in the order a person would work it out by hand. */
+export interface RomiBreakdown {
+  collected: number; left: number; revenue: number;
+  masterPct: number; master: number; squarePct: number; square: number;
+  procedures: number; materialPerProcedure: number; materials: number;
+  agencyMonthly: number; periodDays: number; agency: number; agencyCounted: boolean;
+  profitAfterCosts: number; spend: number; net: number; romi: number | null;
+}
+
+export function romiBreakdown(collected: number, left: number, spend: number, procedures: number, m: Margins, periodDays: number): RomiBreakdown {
+  const revenue = collected + left;
+  const master = revenue * (m.masterPct / 100);
+  const square = revenue * (m.squarePct / 100);
+  const materials = m.materialPerProcedure * procedures;
+  const agencyCounted = (m.agencyMonthly ?? 0) > 0 && periodDays > 0;
+  const agency = agencyCounted ? m.agencyMonthly * (periodDays / DAYS_PER_MONTH) : 0;
+  const profit = revenue - master - square - materials - agency;
+  const net = profit - spend;
+  return {
+    collected, left, revenue, masterPct: m.masterPct, master, squarePct: m.squarePct, square,
+    procedures, materialPerProcedure: m.materialPerProcedure, materials,
+    agencyMonthly: m.agencyMonthly ?? 0, periodDays, agency, agencyCounted,
+    profitAfterCosts: profit, spend, net, romi: spend > 0 ? (net / spend) * 100 : null,
+  };
+}
 
 export interface DivisionInput {
   key: string;
@@ -47,6 +70,8 @@ export interface DivisionResult {
   agency: number;
   /** Costs nobody has filled in: profit is too high by whatever they are. */
   missing: string[];
+  /** The costs behind {@code profit} apart from the agency share and the ad spend, for "Show calculation". */
+  lines: { label: string; value: number }[];
 }
 
 /**
@@ -57,30 +82,34 @@ export interface DivisionResult {
 export function divisionResults(rows: DivisionInput[], m: Margins | null, periodDays: number, ahead = false): DivisionResult[] {
   const totalSpend = rows.reduce((t, r) => t + r.figures.spend, 0);
   const main = rows.some((r) => r.key === 'SERVICES') ? 'SERVICES' : rows[0]?.key;
-  const pool = (m ? m.agencyMonthly ?? 0 : DEFAULT_AGENCY_MONTHLY) * (periodDays / DAYS_PER_MONTH);
+  const pool = (m?.agencyMonthly ?? 0) * (periodDays / DAYS_PER_MONTH);
   return rows.map((r) => {
     const f = r.figures;
     const left = ahead ? f.left : 0;
     const revenue = f.collected + f.returningCollected + left;
     const agency = totalSpend > 0 ? pool * (f.spend / totalSpend) : r.key === main ? pool : 0;
     const missing: string[] = [];
-    let costs = 0;
+    const lines: { label: string; value: number }[] = [];
+    const cost = (label: string, value: number) => lines.push({ label, value });
     if (r.key === main) {
-      if (m) costs = revenue * ((m.masterPct + m.squarePct) / 100) + m.materialPerProcedure * (f.procedures + (ahead ? f.leftLeads : 0));
-      else missing.push('materials', 'master share', 'Square fee');
+      if (m) {
+        cost('Master share', revenue * (m.masterPct / 100));
+        cost('Card fee', revenue * (m.squarePct / 100));
+        cost('Materials', m.materialPerProcedure * (f.procedures + (ahead ? f.leftLeads : 0)));
+      } else missing.push('materials', 'master share', 'Square fee');
     } else {
       const a = r.assumptions;
       const stripe = f.stripeRevenue + left;
       const square = Math.max(0, revenue - stripe);
-      if (a?.processingPct == null) missing.push('Stripe fee %'); else costs += stripe * (a.processingPct / 100);
-      if (a?.processingFixed == null) missing.push('Stripe fee per payment'); else costs += f.stripePayments * a.processingFixed;
-      if (a?.materialPerStudent == null) missing.push('kit per student'); else costs += f.procedures * a.materialPerStudent;
-      if (a?.instructorPct == null) missing.push('instructor share'); else costs += revenue * (a.instructorPct / 100);
-      if (m) costs += square * (m.squarePct / 100);
+      if (a?.processingPct == null) missing.push('Stripe fee %'); else cost('Stripe fee', stripe * (a.processingPct / 100));
+      if (a?.processingFixed == null) missing.push('Stripe fee per payment'); else cost('Stripe fee per payment', f.stripePayments * a.processingFixed);
+      if (a?.materialPerStudent == null) missing.push('kit per student'); else cost('Student kits', f.procedures * a.materialPerStudent);
+      if (a?.instructorPct == null) missing.push('instructor share'); else cost('Instructor share', revenue * (a.instructorPct / 100));
+      if (m && square > 0) cost('Card fee', square * (m.squarePct / 100));
     }
-    const profit = revenue - costs - agency - f.spend;
+    const profit = revenue - lines.reduce((t, l) => t + l.value, 0) - agency - f.spend;
     return {
-      key: r.key, spend: f.spend, leads: f.leads, payers: f.payers, revenue, agency, profit, missing,
+      key: r.key, spend: f.spend, leads: f.leads, payers: f.payers, revenue, agency, profit, missing, lines,
       cac: f.payers > 0 && f.spend > 0 ? f.spend / f.payers : null,
       roas: f.spend > 0 ? revenue / f.spend : null,
       romi: f.spend > 0 ? (profit / f.spend) * 100 : null,
@@ -96,7 +125,10 @@ export function totalResult(rows: DivisionResult[]): DivisionResult {
   const payers = sum((r) => r.payers);
   const revenue = sum((r) => r.revenue);
   const profit = sum((r) => r.profit);
+  const lines = new Map<string, number>();
+  rows.forEach((r) => r.lines.forEach((l) => lines.set(l.label, (lines.get(l.label) ?? 0) + l.value)));
   return {
+    lines: [...lines].map(([label, value]) => ({ label, value })),
     key: 'ALL', spend, payers, revenue, profit, leads: sum((r) => r.leads), agency: sum((r) => r.agency),
     missing: [...new Set(rows.flatMap((r) => r.missing))],
     cac: payers > 0 && spend > 0 ? spend / payers : null,

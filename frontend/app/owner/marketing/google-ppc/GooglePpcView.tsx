@@ -4,7 +4,8 @@ import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { api } from '../../../lib/api';
 import type { AdLeadCampaignMoney, AdLeadMoney, AdLeadRow, DivisionReport, GooglePpcData, Margins } from '../../../lib/types';
-import { divisionResults, romiPercent, totalResult } from './romi';
+import { divisionResults, romiBreakdown, romiPercent, totalResult } from './romi';
+import RomiBreakdownView, { DivisionBreakdownView } from './RomiBreakdown';
 import { ByDivision, CampaignDivisions, DivisionCosts, DivisionSwitch } from './Divisions';
 import { PPC_DIVISION_COOKIE } from './divisionCookie';
 import { CONVERSION_EVENTS } from './conversionEvents';
@@ -153,12 +154,13 @@ function MoneyCard({ money, loading, stripe }: { money: AdLeadMoney; loading: bo
   );
 }
 
-function Kpi({ label, value, sub, className = '' }: { label: string; value: string; sub?: string; className?: string }) {
+function Kpi({ label, value, sub, className = '', children }: { label: string; value: string; sub?: string; className?: string; children?: React.ReactNode }) {
   return (
     <div className={`min-w-0 rounded-xl bg-white p-3 ring-1 ring-zinc-200 sm:p-4 ${className}`}>
       <div className="text-xs font-medium text-zinc-500">{label}</div>
       <div className="mt-1 text-xl font-semibold tabular-nums text-zinc-900 sm:text-2xl">{value}</div>
       {sub && <div className="mt-0.5 text-xs text-zinc-500">{sub}</div>}
+      {children}
     </div>
   );
 }
@@ -198,9 +200,13 @@ function Kpis({ data, margins, onMargins, money, leads, periodDays, report, divi
         <Kpi
           className="col-span-2 lg:col-span-1"
           label="ROMI with left to collect"
-          value={romiAhead === null ? dash : `${romiAhead.toFixed(0)}%`}
+          value={!margins ? 'Set costs' : romiAhead === null ? dash : `${romiAhead.toFixed(0)}%`}
           sub={report ? `${usd0.format(revenue)} collected + ${usd0.format(left)} left to collect, minus spend and the costs of ${division ? 'this division' : 'each division'} (approx.)` : `${usd0.format(revenue)} collected + ${usd0.format(left)} left to collect, minus spend${margins ? ' and costs (materials, master, Square fees, agency fee; approx.)' + (margins.agencyMonthly > 0 && periodDays === 0 ? ', the agency fee needs a dated period' : '') : '. Set cost assumptions below to include costs'}`}
-        />
+        >
+          {margins && (ahead
+            ? <DivisionBreakdownView r={division ? ahead.find((x) => x.key === division) ?? totalResult(ahead) : totalResult(ahead)} />
+            : <RomiBreakdownView b={romiBreakdown(revenue, left, data.spend, r.deposits + (money ? money.periodLeftLeads : 0), margins, periodDays)} />)}
+        </Kpi>
       </div>
       <div className="mt-3 rounded-xl bg-white p-3 ring-1 ring-zinc-200 sm:p-4">
         <h2 className="text-sm font-semibold text-zinc-900">Conversions</h2>
