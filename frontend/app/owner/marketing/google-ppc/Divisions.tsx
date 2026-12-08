@@ -48,14 +48,19 @@ export function ByDivision({ report, margins, periodDays, selected }: { report: 
   const results = divisionResults(input(report.divisions, 'current'), margins, periodDays);
   const previous = report.previousFrom ? divisionResults(input(report.divisions, 'previous'), margins, periodDays) : null;
   const total = totalResult(results);
+  // The same figures with the money still to collect added (and its costs), for "what this ad money will bring".
+  const ahead = divisionResults(input(report.divisions, 'current'), margins, periodDays, true);
+  const totalAhead = totalResult(ahead);
+  const profitAhead = roundToSum(ahead.map((r) => r.profit));
+  const left = roundToSum(report.divisions.map((d) => d.current.left));
   const beforeTotal = previous ? totalResult(previous) : null;
   // Rows are rounded so that each column adds up to its total.
   const spend = roundToSum(results.map((r) => r.spend));
   const revenue = roundToSum(results.map((r) => r.revenue));
   const profit = roundToSum(results.map((r) => r.profit));
   const rows = [
-    ...results.map((r, i) => ({ r, name: report.divisions[i].name, spend: spend[i], revenue: revenue[i], profit: profit[i], before: previous ? previous[i].perDollar : undefined })),
-    { r: total, name: 'Total', spend: Math.round(total.spend), revenue: Math.round(total.revenue), profit: Math.round(total.profit), before: beforeTotal ? beforeTotal.perDollar : undefined },
+    ...results.map((r, i) => ({ r, a: ahead[i], name: report.divisions[i].name, spend: spend[i], revenue: revenue[i], profit: profit[i], left: left[i], profitAhead: profitAhead[i], before: previous ? previous[i].perDollar : undefined })),
+    { r: total, a: totalAhead, name: 'Total', spend: Math.round(total.spend), revenue: Math.round(total.revenue), profit: Math.round(total.profit), left: left.reduce((t, v) => t + v, 0), profitAhead: profitAhead.reduce((t, v) => t + v, 0), before: beforeTotal ? beforeTotal.perDollar : undefined },
   ];
   const missing = report.divisions.map((d, i) => (results[i].missing.length ? `${d.name}: ${results[i].missing.join(', ')}` : null)).filter(Boolean);
   const mismatch = report.divisions.reduce((t, d) => t + d.current.campaignMismatch, 0);
@@ -69,9 +74,9 @@ export function ByDivision({ report, margins, periodDays, selected }: { report: 
   return (
     <section aria-label="By division">
       <h2 className="text-sm font-semibold text-zinc-900">By division</h2>
-      <p className="mb-2 mt-0.5 text-xs text-zinc-500">Where the ad money comes back. Money already collected only; left to collect is not in this table.</p>
+      <p className="mb-2 mt-0.5 text-xs text-zinc-500">Where the ad money comes back. The first figures count money already collected; the last ones add what is still left to collect on procedures and courses already booked, with its costs.</p>
       <ul className="space-y-2 lg:hidden">
-        {rows.map(({ r, name, ...x }) => (
+        {rows.map(({ r, a, name, ...x }) => (
           <li key={r.key} className={`rounded-xl p-3 ring-1 ${r.key === 'ALL' ? 'bg-zinc-50 ring-zinc-300' : selected === r.key ? 'bg-white ring-2 ring-zinc-900' : 'bg-white ring-zinc-200'}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm font-semibold text-zinc-900">{name}</span>
@@ -94,6 +99,16 @@ export function ByDivision({ report, margins, periodDays, selected }: { report: 
                 <div key={label}><dt className="text-zinc-500">{label}</dt><dd className="font-medium tabular-nums text-zinc-900">{value}</dd></div>
               ))}
             </dl>
+            <div className="mt-2 flex items-start justify-between gap-3 rounded-lg bg-zinc-50 p-2" data-testid="with-left">
+              <div>
+                <div className="text-xs text-zinc-500">Profit with left to collect</div>
+                <div className={`text-lg font-semibold tabular-nums ${profitTone(a)}`}>{costs ? money(x.profitAhead) : '-'}</div>
+              </div>
+              <dl className="grid grid-cols-2 gap-3 text-right text-xs">
+                <div><dt className="text-zinc-500">Left to collect</dt><dd className="font-medium tabular-nums text-zinc-900">{money(x.left)}</dd></div>
+                <div><dt className="text-zinc-500">ROMI with left</dt><dd className="font-medium tabular-nums text-zinc-900">{pct(costs ? a.romi : null)}</dd></div>
+              </dl>
+            </div>
           </li>
         ))}
       </ul>
@@ -104,10 +119,11 @@ export function ByDivision({ report, margins, periodDays, selected }: { report: 
               <th className="px-2 py-2 font-medium">Division</th>
               <th className={th}>Spend</th><th className={th}>Leads</th><th className={th}>Paying customers</th><th className={th}>Revenue</th>
               <th className={th}>CAC</th><th className={th}>ROAS</th><th className={th}>ROMI</th><th className={th}>Profit after costs</th><th className={th}>Profit per $1 of ads</th>
+              <th className={th}>Left to collect</th><th className={th}>Profit with left to collect</th><th className={th}>ROMI with left</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ r, name, ...x }) => (
+            {rows.map(({ r, a, name, ...x }) => (
               <tr key={r.key} className={`border-t align-top ${r.key === 'ALL' ? 'border-zinc-300 bg-zinc-50 font-semibold' : selected === r.key ? 'border-zinc-100 bg-amber-50/60' : 'border-zinc-100'}`}>
                 <td className="px-2 py-2"><div className="font-medium text-zinc-900">{name}</div><Verdict r={r} costs={costs} /></td>
                 <td className={td}>{money(x.spend)}</td>
@@ -119,6 +135,9 @@ export function ByDivision({ report, margins, periodDays, selected }: { report: 
                 <td className={td}>{pct(costs ? r.romi : null)}</td>
                 <td className={`${td} font-semibold ${profitTone(r)}`}>{costs ? money(x.profit) : '-'}</td>
                 <td className={td}>{per(r)}{costs && <Trend now={r.perDollar} before={x.before} />}</td>
+                <td className={td}>{money(x.left)}</td>
+                <td className={`${td} font-semibold ${profitTone(a)}`}>{costs ? money(x.profitAhead) : '-'}</td>
+                <td className={td}>{pct(costs ? a.romi : null)}</td>
               </tr>
             ))}
           </tbody>
