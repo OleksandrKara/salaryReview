@@ -86,3 +86,22 @@ test('without saved assumptions Services costs are listed as not set and no agen
   assert.equal(out[0].agency + out[1].agency, 0);
   assert.deepEqual(out[0].missing, ['materials', 'master share', 'Square fee']);
 });
+
+test('with left to collect: more revenue, its costs, one more set of materials per lead who owes; totals add up', () => {
+  const fig = (o) => ({ spend: 0, clicks: 0, leads: 0, payers: 0, collected: 0, returningCollected: 0, returningPayers: 0, stripeRevenue: 0,
+    stripePayments: 0, left: 0, leftLeads: 0, procedures: 0, campaignMismatch: 0, ...o });
+  const mm = { materialPerProcedure: 50, masterPct: 45, squarePct: 3, agencyMonthly: 0 };
+  const rows = [
+    { key: 'SERVICES', figures: fig({ spend: 1690, collected: 4150, left: 4450, leftLeads: 6, procedures: 11 }), assumptions: null },
+    { key: 'ACADEMY', figures: fig({ spend: 344 }), assumptions: { processingPct: 2.9, processingFixed: 0.3, materialPerStudent: 0, instructorPct: 0 } },
+  ];
+  const now = R.divisionResults(rows, mm, 26, false);
+  const ahead = R.divisionResults(rows, mm, 26, true);
+  // Services ahead: (4150 + 4450) * 0.52 - 50 * (11 + 6) - 1690
+  assert.equal(Math.round(ahead[0].profit), Math.round(8600 * 0.52 - 850 - 1690));
+  assert.ok(ahead[0].profit > now[0].profit);
+  // Academy has nothing left: the same
+  assert.equal(Math.round(ahead[1].profit), Math.round(now[1].profit));
+  const total = R.totalResult(ahead);
+  assert.equal(Math.round(total.profit), Math.round(ahead[0].profit + ahead[1].profit));
+});
