@@ -3,6 +3,7 @@ package com.salonreview.web;
 import com.salonreview.config.CurrentBusinessContext;
 import com.salonreview.stripe.StripeConnectionService;
 import com.salonreview.stripe.StripeHistoryService;
+import com.salonreview.stripe.BalanceDueReminderService;
 import com.salonreview.stripe.StripeReminderService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -21,9 +22,11 @@ public class StripeSettingsController {
 
     private final StripeHistoryService history;
     private final StripeReminderService reminders;
+    private final BalanceDueReminderService balances;
 
     public StripeSettingsController(StripeConnectionService service, CurrentBusinessContext business,
-                                    StripeHistoryService history, StripeReminderService reminders) {
+                                    StripeHistoryService history, StripeReminderService reminders, BalanceDueReminderService balances) {
+        this.balances = balances;
         this.reminders = reminders;
         this.history = history;
         this.service = service;
@@ -101,6 +104,16 @@ public class StripeSettingsController {
     @PutMapping("/reminder")
     public StripeReminderService.Settings saveReminder(@RequestBody StripeReminderService.Settings body) {
         return reminders.save(business.id(), body);
+    }
+
+    @GetMapping("/balance-reminder")
+    public BalanceDueReminderService.Settings balanceReminder() {
+        return balances.get(business.id());
+    }
+
+    @PutMapping("/balance-reminder")
+    public BalanceDueReminderService.Settings saveBalanceReminder(@RequestBody BalanceDueReminderService.Settings body) {
+        return balances.save(business.id(), body);
     }
 
     /** The reasons written in the service are for the owner and never contain a key. */

@@ -10,10 +10,18 @@ public class StripeScheduler {
     private final StripeInvoiceService invoices;
 
     private final StripeReminderService reminders;
+    private final BalanceDueReminderService balances;
 
-    public StripeScheduler(StripeInvoiceService invoices, StripeReminderService reminders) {
+    public StripeScheduler(StripeInvoiceService invoices, StripeReminderService reminders, BalanceDueReminderService balances) {
         this.reminders = reminders;
         this.invoices = invoices;
+        this.balances = balances;
+    }
+
+    @Scheduled(cron = "10 0 * * * *", zone = "America/Los_Angeles")
+    @SchedulerLock(name = "stripeBalanceDueReminder", lockAtMostFor = "PT10M", lockAtLeastFor = "PT30S")
+    public void remindBalances() {
+        balances.remindBalances();
     }
 
     @Scheduled(cron = "35 */15 * * * *", zone = "America/Los_Angeles")
