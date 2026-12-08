@@ -245,14 +245,17 @@ public class StripeInvoiceService {
             throw busy();
         }
         String invoiceId = null;
+        // Stripe replays the first answer for a repeated idempotency key, so each attempt (row) has its own: a retry
+        // after a failure must not get the deleted draft or the old error back.
+        String attempt = requestId + "-" + id;
         try {
-            String customer = customer(key, leadId, p, requestId);
-            String product = product(key, form.courseSlug(), p.courseName(), requestId);
-            invoiceId = draft(key, businessId, leadId, form.agreementId(), customer, p, requestId).path("id").asText();
+            String customer = customer(key, leadId, p, attempt);
+            String product = product(key, form.courseSlug(), p.courseName(), attempt);
+            invoiceId = draft(key, businessId, leadId, form.agreementId(), customer, p, attempt).path("id").asText();
             jdbc.update("UPDATE stripe_invoice SET stripe_invoice_id = ? WHERE id = ?", invoiceId, id);
             int n = 0;
             for (Line line : p.lines()) {
-                addLine(key, customer, invoiceId, product, line, requestId + "-line-" + n++);
+                addLine(key, customer, invoiceId, product, line, attempt + "-line-" + n++);
             }
             long total = ok(api.get(key, "/v1/invoices/" + invoiceId), "read the invoice").path("total").asLong();
             if (total != p.totalCents()) {
@@ -261,7 +264,7 @@ public class StripeInvoiceService {
                         + ". Nothing was sent.");
             }
             JsonNode finalized = ok(api.post(key, "/v1/invoices/" + invoiceId + "/finalize",
-                    Map.of("auto_advance", "false"), requestId + "-finalize"), "finalize the invoice");
+                    Map.of("auto_advance", "false"), attempt + "-finalize"), "finalize the invoice");
             jdbc.update("UPDATE stripe_invoice SET status = 'OPEN', hosted_url = ? WHERE id = ?",
                     textOrNull(finalized.path("hosted_invoice_url")), id);
         } catch (RuntimeException e) {
@@ -270,7 +273,7 @@ public class StripeInvoiceService {
         }
         event(businessId, leadId, false, "счёт создан: " + describe(p.kind(), p.courseName(), p.totalCents()), by);
         try {
-            deliver(key, id, requestId + "-send", by);
+            deliver(key, id, attempt + "-send", by);
         } catch (StripeInvoiceException e) {
             jdbc.update("UPDATE stripe_invoice SET last_error = ? WHERE id = ?", "Created but not sent: " + e.getMessage(), id);
         }
@@ -515,11 +518,17 @@ public class StripeInvoiceService {
         ok(api.post(key, "/v1/invoiceitems", form, idempotencyKey), "add a line to the invoice");
     }
 
-    /** Removes what a failed creation left behind: the draft in Stripe and our row. */
+    /**
+     * Removes what a failed creation left behind: the draft in Stripe and our row. When the draft cannot be deleted
+     * (it may have been finalized without us hearing), the row stays for {@link #pollOpen} to sort out.
+     */
     private void discard(String key, long id, String invoiceId) {
         if (invoiceId != null) {
             StripeApi.Response deleted = api.delete(key, "/v1/invoices/" + invoiceId);
-            if (deleted.status() != 200) log.warn("Stripe draft invoice {} was not deleted ({})", invoiceId, deleted.status());
+            if (deleted.status() != 200) {
+                log.warn("Stripe draft invoice {} was not deleted ({})", invoiceId, deleted.status());
+                return;
+            }
         }
         jdbc.update("DELETE FROM stripe_invoice WHERE id = ? AND status = 'CREATING'", id);
     }

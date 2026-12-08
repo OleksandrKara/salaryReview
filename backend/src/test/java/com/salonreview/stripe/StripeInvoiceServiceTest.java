@@ -264,4 +264,48 @@ class StripeInvoiceServiceTest {
 
         assertThat(service.list(b, lead).get(0).status()).isEqualTo("PAID");
     }
+
+    @Test
+    @DisplayName("an unpaid invoice is reminded after 48 hours, once; paid and voided ones never")
+    void unpaidReminder() {
+        org.mockito.Mockito.when(telegram.sendHtmlAlert(any(), any(), any(), any())).thenReturn(true);
+        var open = service.create(b, lead, deposit("request-0001", false), "alex");
+        var voided = service.create(b, lead, deposit("request-0002", true), "alex");
+        var paid = service.create(b, lead, deposit("request-0003", true), "alex");
+        service.voidInvoice(b, lead, voided.id(), "alex");
+        stripe.invoices.get("in_3").status = "paid"; // paid, the app has not heard yet
+        var later = new StripeReminderService(jdbc, service, telegram, Clock.fixed(NOW.plusSeconds(47 * 3600), ZoneOffset.UTC), "https://app.example");
+        assertThat(later.remind(b)).isZero();
+
+        var due = new StripeReminderService(jdbc, service, telegram, Clock.fixed(NOW.plusSeconds(49 * 3600), ZoneOffset.UTC), "https://app.example");
+        assertThat(due.remind(b)).isEqualTo(1);
+        assertThat(due.remind(b)).isZero();
+
+        assertThat(jdbc.queryForObject("SELECT reminder_count FROM stripe_invoice WHERE id = ?", Integer.class, open.id())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM stripe_invoice WHERE id = ?", String.class, paid.id())).isEqualTo("PAID");
+        verify(telegram, times(1)).sendHtmlAlert(eq(b), contains("Invoice not paid"), any(), any());
+
+        due.save(b, new StripeReminderService.Settings(true, 48, 24));
+        var repeat = new StripeReminderService(jdbc, service, telegram, Clock.fixed(NOW.plusSeconds(74 * 3600), ZoneOffset.UTC), "https://app.example");
+        assertThat(repeat.remind(b)).isEqualTo(1);
+        repeat.save(b, new StripeReminderService.Settings(false, 48, 24));
+        assertThat(repeat.remind(b)).isZero();
+    }
+
+    @Test
+    @DisplayName("when the draft cannot be deleted the row is kept and later picked up as an open invoice")
+    void undeletableDraftIsKept() {
+        stripe.failPath = "/v1/invoices/in_1";
+        assertThatThrownBy(() -> service.create(b, lead, deposit("request-0001", false), "alex"))
+                .isInstanceOf(StripeInvoiceException.class);
+        assertThat(service.list(b, lead)).singleElement().satisfies(i -> assertThat(i.status()).isEqualTo("CREATING"));
+
+        stripe.failPath = null;
+        stripe.invoices.get("in_1").status = "open";
+        jdbc.update("UPDATE stripe_invoice SET created_at = ? WHERE lead_id = ?",
+                java.sql.Timestamp.from(NOW.minusSeconds(3600)), lead);
+        service.pollOpen();
+
+        assertThat(service.list(b, lead)).singleElement().satisfies(i -> assertThat(i.status()).isEqualTo("OPEN"));
+    }
 }
