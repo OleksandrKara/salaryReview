@@ -65,10 +65,28 @@ public class AdLeadsService {
      * Google lead came in is revenue the ads brought, and it is reported on its own line.
      */
     public Returning returning(LocalDate from, LocalDate to) {
-        java.math.BigDecimal zero = java.math.BigDecimal.ZERO;
-        if (from == null) return new Returning(zero, 0, 0);
-        LocalDate until = to == null ? LocalDate.now(java.time.ZoneId.of("America/Los_Angeles")) : to;
-        record Row(String customerId, String phone, String email, java.time.Instant at) {}
+        return returning(from, to, null, context());
+    }
+
+    private Returning returning(LocalDate from, LocalDate to, String division, Context ctx) {
+        java.math.BigDecimal total = java.math.BigDecimal.ZERO;
+        int clients = 0, payers = 0;
+        for (Back back : returningClients(from, to, ctx)) {
+            if (division != null && !division.equals(back.division())) continue;
+            clients++;
+            java.math.BigDecimal paid = back.square().add(back.stripe());
+            total = total.add(paid);
+            if (paid.signum() > 0) payers++;
+        }
+        return new Returning(total, clients, payers);
+    }
+
+    private record Back(String division, java.math.BigDecimal square, java.math.BigDecimal stripe, int stripePayments) {}
+
+    private List<Back> returningClients(LocalDate from, LocalDate to, Context ctx) {
+        if (from == null) return List.of();
+        LocalDate until = to == null ? LocalDate.now(LA) : to;
+        record Row(long id, String customerId, String phone, String email, java.time.Instant at) {}
         List<Row> rows = jdbc.query("""
                 WITH r AS (
                   SELECT id, created_at, square_customer_id, phone_number, email, source,
@@ -76,30 +94,155 @@ public class AdLeadsService {
                                   NULLIF(lower(COALESCE(email, '')), ''), square_customer_id, 'id:' || id) AS pkey
                   FROM lead_intake WHERE business_id = ? AND outcome <> 'DUPLICATE'
                 ), f AS (SELECT pkey, min(created_at) AS first_at FROM r GROUP BY pkey)
-                SELECT DISTINCT ON (r.pkey) r.square_customer_id, r.phone_number, r.email, r.created_at
+                SELECT DISTINCT ON (r.pkey) r.id, r.square_customer_id, r.phone_number, r.email, r.created_at
                 FROM r JOIN f ON f.pkey = r.pkey
                 WHERE r.source = ? AND (r.created_at AT TIME ZONE 'America/Los_Angeles')::date BETWEEN ? AND ?
                   AND (f.first_at AT TIME ZONE 'America/Los_Angeles')::date < ?
                 ORDER BY r.pkey, r.created_at
-                """, (rs, i) -> new Row(rs.getString(1), rs.getString(2), rs.getString(3), rs.getTimestamp(4).toInstant()),
+                """, (rs, i) -> new Row(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getTimestamp(5).toInstant()),
                 business.id(), GOOGLE_SOURCE, java.sql.Date.valueOf(from), java.sql.Date.valueOf(until), java.sql.Date.valueOf(from));
-        java.math.BigDecimal total = zero;
-        int payers = 0;
-        for (Row row : rows) {
+        Map<Long, Long> campaignOf = ctx.split() ? campaignIdOfLeads(rows.stream().map(Row::id).toList(), ctx) : Map.of();
+        return rows.stream().map(row -> {
             List<String> customers = leads.customerIdsOf(row.customerId(), row.phone(), row.email());
-            java.time.ZoneId la = java.time.ZoneId.of("America/Los_Angeles");
-            java.math.BigDecimal paid = leads.collectedSince(customers, row.at().atZone(la).toLocalDate().atStartOfDay(la).toInstant());
-            total = total.add(paid);
-            if (paid.signum() > 0) payers++;
+            java.time.Instant day = row.at().atZone(LA).toLocalDate().atStartOfDay(LA).toInstant();
+            var person = ctx.stripe().of(row.id());
+            var view = StripeLeadMoney.view(person, day, false);
+            String division = ctx.split()
+                    ? ctx.divisionOf(leads.isAcademy(row.id()), person, campaignOf.get(row.id())) : ctx.fallback();
+            return new Back(division, leads.collectedSince(customers, day), view.collected(), view.payments());
+        }).toList();
+    }
+
+    private static final java.time.ZoneId LA = java.time.ZoneId.of("America/Los_Angeles");
+
+    /** What every lead of one request is judged against. */
+    private record Context(List<DivisionService.Division> divisions, Map<Long, DivisionService.Assignment> campaigns,
+                           StripeLeadMoney.Book stripe) {
+        boolean split() {
+            return divisions.size() > 1;
         }
-        return new Returning(total, rows.size(), payers);
+
+        String fallback() {
+            return DivisionService.fallback(divisions);
+        }
+
+        /**
+         * An Academy lead (the CRM's own rule, or a live Stripe payment unless the owner said "not Academy") is Academy.
+         * Anyone else is the default division, except when their campaign belongs to another, non-Academy division.
+         */
+        String divisionOf(boolean academy, StripeLeadMoney.Person person, Long campaignId) {
+            if (!split()) return fallback();
+            boolean hasAcademy = divisions.stream().anyMatch(d -> DivisionService.ACADEMY.equals(d.key()));
+            if (hasAcademy && (academy || person != null && person.paidAsStudent())) return DivisionService.ACADEMY;
+            var a = campaignId == null ? null : campaigns.get(campaignId);
+            return a == null || DivisionService.ACADEMY.equals(a.division()) ? fallback() : a.division();
+        }
+    }
+
+    private Context context() {
+        var list = divisions.list();
+        return new Context(list, list.size() > 1 ? divisions.assignments() : Map.of(), stripe.load());
+    }
+
+    private Map<Long, Long> campaignIdOfLeads(List<Long> leadIds, Context ctx) {
+        Map<Long, String[]> attribution = attributionOf(leadIds);
+        Map<String, Long> ids = campaignIds(attribution.values().stream().map(a -> a[0]).filter(java.util.Objects::nonNull).distinct().toList());
+        Map<Long, Long> out = new HashMap<>();
+        attribution.forEach((lead, a) -> {
+            if (a[0] != null && ids.get(a[0]) != null) out.put(lead, ids.get(a[0]));
+        });
+        return out;
+    }
+
+    /**
+     * One lead's money from Square and Stripe together. Square's part is exactly {@code outlookOf}; Stripe adds what the
+     * person paid there since the lead's first day. Null when the lead has neither.
+     */
+    private record LeadMoney(java.math.BigDecimal collected, boolean ahead, java.math.BigDecimal estimate, java.math.BigDecimal prepaid,
+                             java.math.BigDecimal remaining, boolean partial, String nextAt, java.math.BigDecimal stripe, int stripePayments) {}
+
+    private LeadMoney moneyOf(LeadFollowUpService.LeadView l, Context ctx) {
+        var o = l.squareCustomerId() == null ? null : leads.outlookOf(l);
+        var person = ctx.stripe().of(l.id());
+        if (o == null && person == null) return null;
+        java.math.BigDecimal zero = java.math.BigDecimal.ZERO;
+        var s = StripeLeadMoney.view(person, java.time.Instant.parse(l.createdAt()).atZone(LA).toLocalDate().atStartOfDay(LA).toInstant(), true);
+        if (o == null && s.collected().signum() == 0 && !s.ahead()) return null;
+        boolean squareAhead = o != null && !o.upcoming().isEmpty();
+        String next = squareAhead ? o.upcoming().get(0).startAt() : s.nextAt() == null ? null : s.nextAt().toString();
+        return new LeadMoney((o == null ? zero : o.collected()).add(s.collected()), squareAhead || s.ahead(),
+                (squareAhead ? o.estimate() : zero).add(s.ahead() ? s.estimate() : zero),
+                (squareAhead ? o.prepaid() : zero).add(s.prepaid()),
+                (squareAhead ? o.remaining() : zero).add(s.remaining()), o != null && o.partial(), next, s.collected(), s.payments());
+    }
+
+    /** The Google Ads leads of a period and the money of one division, for the summary table. */
+    public record DivisionMoney(int leads, int payers, java.math.BigDecimal collected, java.math.BigDecimal stripeCollected,
+                                int stripePayments, java.math.BigDecimal left, int leftLeads, java.math.BigDecimal returningCollected,
+                                int returningPayers, int campaignMismatch) {}
+
+    /** New leads of the period (and returning clients) split by division; every lead lands in exactly one. */
+    public Map<String, DivisionMoney> byDivision(LocalDate from, LocalDate to) {
+        Context ctx = context();
+        var cohort = leads.search(new LeadFollowUpService.LeadFilter(List.of(GOOGLE_SOURCE), null, from, to, null, null,
+                "created", false, false), 0, 1000).items().stream().map(i -> i.lead()).toList();
+        Map<Long, Long> campaignOf = campaignIdOfLeads(cohort.stream().map(LeadFollowUpService.LeadView::id).toList(), ctx);
+        Map<String, DivisionMoney> out = new java.util.LinkedHashMap<>();
+        java.math.BigDecimal zero = java.math.BigDecimal.ZERO;
+        ctx.divisions().forEach(d -> out.put(d.key(), new DivisionMoney(0, 0, zero, zero, 0, zero, 0, zero, 0, 0)));
+        for (var l : cohort) {
+            Long campaign = campaignOf.get(l.id());
+            String division = ctx.divisionOf(l.academy(), ctx.stripe().of(l.id()), campaign);
+            var m = moneyOf(l, ctx);
+            var a = campaign == null ? null : ctx.campaigns().get(campaign);
+            int mismatch = a != null && !a.division().equals(division) ? 1 : 0;
+            boolean paid = m != null && m.collected().signum() > 0;
+            boolean owes = m != null && m.ahead() && m.remaining().signum() > 0;
+            out.merge(division, new DivisionMoney(1, paid ? 1 : 0, m == null ? zero : m.collected(), m == null ? zero : m.stripe(),
+                    m == null ? 0 : m.stripePayments(), m != null && m.ahead() ? m.remaining() : zero, owes ? 1 : 0, zero, 0, mismatch),
+                    AdLeadsService::add);
+        }
+        for (Back b : returningClients(from, to, ctx)) {
+            java.math.BigDecimal paid = b.square().add(b.stripe());
+            out.merge(b.division(), new DivisionMoney(0, 0, zero, b.stripe(), b.stripePayments(), zero, 0, paid,
+                    paid.signum() > 0 ? 1 : 0, 0), AdLeadsService::add);
+        }
+        return out;
+    }
+
+    private static DivisionMoney add(DivisionMoney a, DivisionMoney b) {
+        return new DivisionMoney(a.leads() + b.leads(), a.payers() + b.payers(), a.collected().add(b.collected()),
+                a.stripeCollected().add(b.stripeCollected()), a.stripePayments() + b.stripePayments(), a.left().add(b.left()),
+                a.leftLeads() + b.leftLeads(), a.returningCollected().add(b.returningCollected()),
+                a.returningPayers() + b.returningPayers(), a.campaignMismatch() + b.campaignMismatch());
+    }
+
+    /** Square customer ids of every Google Ads lead, with the division of the lead. */
+    public Map<String, String> divisionOfGoogleCustomers() {
+        Context ctx = context();
+        var all = leads.search(new LeadFollowUpService.LeadFilter(List.of(GOOGLE_SOURCE), null, null, null, null, null,
+                "created", false, false), 0, 1000).items().stream().map(i -> i.lead()).toList();
+        Map<Long, Long> campaignOf = campaignIdOfLeads(all.stream().map(LeadFollowUpService.LeadView::id).toList(), ctx);
+        Map<String, String> out = new HashMap<>();
+        for (var l : all) {
+            if (l.squareCustomerId() == null) continue;
+            String division = ctx.divisionOf(l.academy(), ctx.stripe().of(l.id()), campaignOf.get(l.id()));
+            leads.customerIdsOf(l.squareCustomerId(), l.phoneNumber(), l.email()).forEach(c -> out.put(c, division));
+        }
+        return out;
     }
 
     private final LeadFollowUpService leads;
     private final JdbcTemplate jdbc;
     private final CurrentBusinessContext business;
 
-    public AdLeadsService(LeadFollowUpService leads, JdbcTemplate jdbc, CurrentBusinessContext business) {
+    private final DivisionService divisions;
+    private final StripeLeadMoney stripe;
+
+    public AdLeadsService(LeadFollowUpService leads, JdbcTemplate jdbc, CurrentBusinessContext business,
+                          DivisionService divisions, StripeLeadMoney stripe) {
+        this.divisions = divisions;
+        this.stripe = stripe;
         this.leads = leads;
         this.jdbc = jdbc;
         this.business = business;
@@ -107,16 +250,24 @@ public class AdLeadsService {
 
     /** Leads whose traffic source is Google Ads, created in the period (Los Angeles days), newest first. */
     public List<LeadRow> googleLeads(LocalDate from, LocalDate to) {
+        return googleLeads(from, to, null);
+    }
+
+    /** {@code division} null is every lead. */
+    public List<LeadRow> googleLeads(LocalDate from, LocalDate to, String division) {
+        Context ctx = context();
         var filter = new LeadFollowUpService.LeadFilter(List.of(GOOGLE_SOURCE), null, from, to, null, null,
                 "created", false, false);
         var items = leads.search(filter, 0, LIST_LIMIT).items();
         Map<Long, String[]> attribution = attributionOf(items.stream().map(i -> i.lead().id()).toList());
-        return items.stream().map(i -> {
+        Map<Long, Long> campaignOf = division == null ? Map.of() : campaignIdOfLeads(items.stream().map(i -> i.lead().id()).toList(), ctx);
+        return items.stream().filter(i -> division == null || division.equals(
+                ctx.divisionOf(i.lead().academy(), ctx.stripe().of(i.lead().id()), campaignOf.get(i.lead().id())))).map(i -> {
             var l = i.lead();
             String[] a = attribution.getOrDefault(l.id(), new String[2]);
             String procedure = null;
             String consultationAt = l.consultAt();
-            LeadFollowUpService.Outlook outlook = l.squareCustomerId() == null ? null : leads.outlookOf(l);
+            LeadMoney m = moneyOf(l, ctx);
             if (l.squareCustomerId() != null) {
                 var appts = leads.appointments(l);
                 procedure = appts.stream().filter(x -> !"CANCELLED_BY_CUSTOMER".equals(x.status())
@@ -129,22 +280,33 @@ public class AdLeadsService {
                             .map(LeadFollowUpService.Appointment::startAt).findFirst().orElse(null);
                 }
             }
-            boolean ahead = outlook != null && !outlook.upcoming().isEmpty();
+            boolean ahead = m != null && m.ahead();
             return new LeadRow(l.id(), l.name(), l.status(), l.createdAt(), a[0], a[1], l.consultState(), procedure,
-                    l.lostReason(), l.squareCustomerId(), outlook == null ? null : outlook.collected(),
-                    ahead ? outlook.remaining() : null, ahead ? outlook.upcoming().get(0).startAt() : null, consultationAt);
+                    l.lostReason(), l.squareCustomerId(), m == null ? null : m.collected(),
+                    ahead ? m.remaining() : null, ahead ? m.nextAt() : null, consultationAt);
         }).toList();
     }
 
     public Money money(LocalDate from, LocalDate to) {
+        return money(from, to, null);
+    }
+
+    /** {@code division} null is every lead. */
+    public Money money(LocalDate from, LocalDate to, String division) {
         java.math.BigDecimal zero = java.math.BigDecimal.ZERO;
-        Returning returning = returning(from, to);
+        Context ctx = context();
+        Returning returning = returning(from, to, division, ctx);
         var everyone = leads.search(new LeadFollowUpService.LeadFilter(List.of(GOOGLE_SOURCE), null, null, null, null, null,
                 "created", false, false), 0, 1000).items();
         java.util.Set<Long> cohort = leads.search(new LeadFollowUpService.LeadFilter(List.of(GOOGLE_SOURCE), null, from, to,
                 null, null, "created", false, false), 0, 1000).items().stream().map(i -> i.lead().id())
                 .collect(java.util.stream.Collectors.toSet());
         Map<Long, String[]> attribution = attributionOf(everyone.stream().map(i -> i.lead().id()).toList());
+        if (division != null) {
+            Map<Long, Long> campaignOf = campaignIdOfLeads(everyone.stream().map(i -> i.lead().id()).toList(), ctx);
+            everyone = everyone.stream().filter(i -> division.equals(ctx.divisionOf(i.lead().academy(),
+                    ctx.stripe().of(i.lead().id()), campaignOf.get(i.lead().id())))).toList();
+        }
         java.math.BigDecimal left = zero, estimate = zero, prepaid = zero, collected = zero;
         java.math.BigDecimal periodLeft = zero, periodEstimate = zero, periodPrepaid = zero;
         int leftLeads = 0, periodLeftLeads = 0, siteDeposits = 0, payers = 0;
@@ -154,8 +316,8 @@ public class AdLeadsService {
         Map<String, int[]> counts = new HashMap<>();
         for (var item : everyone) {
             var l = item.lead();
-            var o = l.squareCustomerId() == null ? null : leads.outlookOf(l);
-            boolean ahead = o != null && !o.upcoming().isEmpty();
+            LeadMoney o = moneyOf(l, ctx);
+            boolean ahead = o != null && o.ahead();
             if (ahead) {
                 left = left.add(o.remaining());
                 estimate = estimate.add(o.estimate());
@@ -285,11 +447,15 @@ public class AdLeadsService {
                 "created", false, false), 0, 1000).items();
         int n = 0, payers = 0;
         java.math.BigDecimal collected = java.math.BigDecimal.ZERO;
+        var book = stripe.load();
         for (var item : items) {
             n++;
             var l = item.lead();
-            if (l.squareCustomerId() == null) continue;
-            java.math.BigDecimal c = leads.collectedSinceFirstDay(l);
+            var person = book.of(l.id());
+            if (l.squareCustomerId() == null && person == null) continue;
+            java.math.BigDecimal c = l.squareCustomerId() == null ? java.math.BigDecimal.ZERO : leads.collectedSinceFirstDay(l);
+            c = c.add(StripeLeadMoney.view(person, java.time.Instant.parse(l.createdAt()).atZone(LA).toLocalDate()
+                    .atStartOfDay(LA).toInstant(), false).collected());
             if (c.signum() > 0) payers++;
             collected = collected.add(c);
         }

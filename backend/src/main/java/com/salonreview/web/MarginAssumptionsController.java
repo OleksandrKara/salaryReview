@@ -35,7 +35,11 @@ public class MarginAssumptionsController {
     private final JdbcTemplate jdbc;
     private final CurrentBusinessContext business;
 
-    public MarginAssumptionsController(JdbcTemplate jdbc, CurrentBusinessContext business) {
+    private final com.salonreview.marketing.DivisionService divisions;
+
+    public MarginAssumptionsController(JdbcTemplate jdbc, CurrentBusinessContext business,
+                                       com.salonreview.marketing.DivisionService divisions) {
+        this.divisions = divisions;
         this.jdbc = jdbc;
         this.business = business;
     }
@@ -72,6 +76,14 @@ public class MarginAssumptionsController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void clear() {
         jdbc.update("DELETE FROM margin_assumptions WHERE business_id = ?", business.id());
+    }
+
+    /** Costs of a division other than Services (which uses the values above). Empty fields are "not set". */
+    @PutMapping("/divisions/{key}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void putDivision(@org.springframework.web.bind.annotation.PathVariable String key,
+                            @RequestBody com.salonreview.marketing.DivisionService.Assumptions body, Authentication auth) {
+        divisions.saveAssumptions(key, body, auth == null ? null : auth.getName());
     }
 
     static void validate(MarginsRequest r) {

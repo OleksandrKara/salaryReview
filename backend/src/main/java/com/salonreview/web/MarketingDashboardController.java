@@ -24,7 +24,11 @@ public class MarketingDashboardController {
     private final MarketingDashboardService service;
     private final MarketingConversionsService conversionsService;
 
-    public MarketingDashboardController(MarketingDashboardService service, MarketingConversionsService conversionsService) {
+    private final com.salonreview.marketing.DivisionReportService divisionReport;
+
+    public MarketingDashboardController(MarketingDashboardService service, MarketingConversionsService conversionsService,
+                                        com.salonreview.marketing.DivisionReportService divisionReport) {
+        this.divisionReport = divisionReport;
         this.service = service;
         this.conversionsService = conversionsService;
     }
@@ -42,8 +46,10 @@ public class MarketingDashboardController {
     /** Google Ads spend and results for the whole business (every landing page) and the period. */
     @GetMapping("/marketing/google-ppc")
     public GooglePpcDto googlePpc(@RequestParam(required = false) String from,
-                                  @RequestParam(required = false) String to) {
-        return conversionsService.googlePpc(from == null ? null : LocalDate.parse(from), to == null ? null : LocalDate.parse(to));
+                                  @RequestParam(required = false) String to,
+                                  @RequestParam(required = false) String division) {
+        return conversionsService.googlePpc(from == null ? null : LocalDate.parse(from), to == null ? null : LocalDate.parse(to),
+                divisionReport.scope(divisionReport.normalize(division)));
     }
 
     /** sources is a comma-separated list of traffic-source buckets (meta_ads, google_ads,

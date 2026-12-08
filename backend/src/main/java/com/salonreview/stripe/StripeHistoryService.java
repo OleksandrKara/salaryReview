@@ -108,6 +108,9 @@ public class StripeHistoryService {
             long net = p.amount() - p.refunded();
             if (net <= 0) {
                 refunded++;
+                // A fully refunded invoice payment is kept at zero, or the paid invoice would still count as money.
+                Long owner = invoiceLead(businessId, idOf(charge.path("invoice")));
+                if (owner != null) markSeen(businessId, owner, p);
                 recordRefund(businessId, p);
                 jdbc.update("DELETE FROM stripe_unmatched_payment WHERE business_id = ? AND stripe_id = ?", businessId, p.id());
                 continue;
@@ -121,6 +124,7 @@ public class StripeHistoryService {
                     rs -> rs.next() ? rs.getLong(1) : null, businessId, p.id());
             if (known != null) {
                 recordRefund(businessId, p);
+                linkInvoice(businessId, p.id(), idOf(charge.path("invoice")));
                 matched++;
                 matchedCents += summed;
                 continue;
@@ -129,6 +133,7 @@ public class StripeHistoryService {
             Long invoiced = invoiceLead(businessId, idOf(charge.path("invoice")));
             if (invoiced != null) {
                 markSeen(businessId, invoiced, p);
+                linkInvoice(businessId, p.id(), idOf(charge.path("invoice")));
                 recordRefund(businessId, p);
                 matched++;
                 matchedCents += summed;
@@ -164,7 +169,10 @@ public class StripeHistoryService {
         if (intent != null && session != null) sessions.put(intent, session);
         Payment p = payment(charge, Map.of(), sessions);
         Long invoiced = invoiceLead(businessId, idOf(charge.path("invoice")));
-        if (invoiced != null) markSeen(businessId, invoiced, p);
+        if (invoiced != null) {
+            markSeen(businessId, invoiced, p);
+            linkInvoice(businessId, p.id(), idOf(charge.path("invoice")));
+        }
         boolean seen = Boolean.TRUE.equals(jdbc.queryForObject(
                 "SELECT EXISTS (SELECT 1 FROM stripe_payment_seen WHERE business_id = ? AND stripe_id = ?)",
                 Boolean.class, businessId, p.id()));
@@ -223,6 +231,12 @@ public class StripeHistoryService {
         if (stripeInvoiceId == null) return null;
         return jdbc.query("SELECT lead_id FROM stripe_invoice WHERE business_id = ? AND stripe_invoice_id = ?",
                 rs -> rs.next() ? rs.getLong(1) : null, businessId, stripeInvoiceId);
+    }
+
+    private void linkInvoice(long businessId, String chargeId, String stripeInvoiceId) {
+        if (stripeInvoiceId == null) return;
+        jdbc.update("UPDATE stripe_payment_seen SET stripe_invoice_id = ? WHERE business_id = ? AND stripe_id = ?",
+                stripeInvoiceId, businessId, chargeId);
     }
 
     private void markSeen(long businessId, long leadId, Payment p) {

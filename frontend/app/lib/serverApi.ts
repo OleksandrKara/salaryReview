@@ -43,6 +43,7 @@ import type {
   Margins,
   AdLeadRow,
   GooglePpcData,
+  DivisionReport,
   MarketingAnalyticsData,
   MarketingContactsData,
   MarketingDashboardData,
@@ -393,10 +394,11 @@ export const serverApi = {
     return serverFetch<MarketingConversionsData>(`/api/owner/marketing/conversions?${query.toString()}`);
   },
 
-  getGooglePpc: (from?: string, to?: string) => {
+  getGooglePpc: (from?: string, to?: string, division?: string) => {
     const query = new URLSearchParams();
     if (from) query.set('from', from);
     if (to) query.set('to', to);
+    if (division) query.set('division', division);
     return serverFetch<GooglePpcData>(`/api/owner/marketing/google-ppc?${query.toString()}`);
   },
 
@@ -411,17 +413,26 @@ export const serverApi = {
     return serverFetch<MarketingCac>(`/api/owner/marketing/cac?${query.toString()}`);
   },
 
-  getGooglePpcMoney: (from?: string, to?: string) => {
+  getGooglePpcDivisions: (from?: string, to?: string) => {
     const query = new URLSearchParams();
     if (from) query.set('from', from);
     if (to) query.set('to', to);
+    return serverFetch<DivisionReport>(`/api/owner/marketing/google-ppc/divisions?${query.toString()}`);
+  },
+
+  getGooglePpcMoney: (from?: string, to?: string, division?: string) => {
+    const query = new URLSearchParams();
+    if (from) query.set('from', from);
+    if (to) query.set('to', to);
+    if (division) query.set('division', division);
     return serverFetch<AdLeadMoney>(`/api/owner/marketing/google-ppc/money?${query.toString()}`);
   },
 
-  getGooglePpcLeads: (from?: string, to?: string) => {
+  getGooglePpcLeads: (from?: string, to?: string, division?: string) => {
     const query = new URLSearchParams();
     if (from) query.set('from', from);
     if (to) query.set('to', to);
+    if (division) query.set('division', division);
     return serverFetch<AdLeadRow[]>(`/api/owner/marketing/google-ppc/leads?${query.toString()}`);
   },
 

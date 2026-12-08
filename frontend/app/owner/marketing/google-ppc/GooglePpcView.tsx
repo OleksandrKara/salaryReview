@@ -3,8 +3,10 @@
 import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { api } from '../../../lib/api';
-import type { AdLeadCampaignMoney, AdLeadMoney, AdLeadRow, GooglePpcData, Margins } from '../../../lib/types';
-import { romiPercent } from './romi';
+import type { AdLeadCampaignMoney, AdLeadMoney, AdLeadRow, DivisionReport, GooglePpcData, Margins } from '../../../lib/types';
+import { divisionResults, romiPercent, totalResult } from './romi';
+import { ByDivision, CampaignDivisions, DivisionCosts, DivisionSwitch } from './Divisions';
+import { PPC_DIVISION_COOKIE } from './divisionCookie';
 import { CONVERSION_EVENTS } from './conversionEvents';
 import { consultationLabel, statusLabel, statusTone } from '../adLeads';
 import PeriodFilter from '../PeriodFilter';
@@ -20,7 +22,7 @@ const dash = '-';
 const convShare = (n: number, total: number) => (total > 0 ? `${Math.round((n / total) * 100)}% of conversions` : 'no conversions yet');
 const perUnit = (spend: number, n: number) => (n > 0 ? usd2.format(spend / n) : dash);
 
-export default function GooglePpcView({ initialSelection, initialData, initialLeads, initialMoney, initialMargins, timeZone, isOwner = false }: { initialSelection: PeriodSelection; initialData: GooglePpcData | null; initialLeads: AdLeadRow[]; initialMoney: AdLeadMoney | null; initialMargins: Margins | null; timeZone?: string; isOwner?: boolean }) {
+export default function GooglePpcView({ initialSelection, initialData, initialLeads, initialMoney, initialMargins, initialReport = null, initialDivision = null, timeZone, isOwner = false }: { initialReport?: DivisionReport | null; initialDivision?: string | null; initialSelection: PeriodSelection; initialData: GooglePpcData | null; initialLeads: AdLeadRow[]; initialMoney: AdLeadMoney | null; initialMargins: Margins | null; timeZone?: string; isOwner?: boolean }) {
   const [data, setData] = useState(initialData);
   const [leads, setLeads] = useState(initialLeads);
   const [money, setMoney] = useState(initialMoney);
@@ -30,6 +32,11 @@ export default function GooglePpcView({ initialSelection, initialData, initialLe
   const requestId = useRef(0);
   const [selection, setSelection] = useState<PeriodSelection>(initialSelection);
 
+  const [report, setReport] = useState(initialReport);
+  const [division, setDivision] = useState(initialDivision);
+  // A business with one division sees the page exactly as before: no switch, no table.
+  const multi = !!report && report.divisions.length > 1;
+
   async function changePeriod(next: PeriodSelection) {
     setSelection(next);
     try {
@@ -37,19 +44,38 @@ export default function GooglePpcView({ initialSelection, initialData, initialLe
     } catch {
       // cookies blocked: the tab simply opens on its default period next time
     }
+    await load(next, division);
+  }
+
+  async function changeDivision(next: string | null) {
+    setDivision(next);
+    try {
+      document.cookie = `${PPC_DIVISION_COOKIE}=${next ?? 'all'}; path=/; max-age=31536000; samesite=lax`;
+      const url = new URL(window.location.href);
+      url.searchParams.set('division', (next ?? 'all').toLowerCase());
+      window.history.replaceState(window.history.state, '', url);
+    } catch {
+      // cookies or history blocked: the choice still applies to this visit
+    }
+    await load(selection, next);
+  }
+
+  async function load(next: PeriodSelection, chosen: string | null) {
     const bounds = periodToBounds(next, timeZone);
     const id = ++requestId.current;
     setLoading(true);
     try {
-      const [d, l, m] = await Promise.all([
-        api.getGooglePpc(bounds.from, bounds.to),
-        api.getGooglePpcLeads(bounds.from, bounds.to).catch(() => [] as AdLeadRow[]),
-        api.getGooglePpcMoney(bounds.from, bounds.to).catch(() => null),
+      const [d, l, m, rep] = await Promise.all([
+        api.getGooglePpc(bounds.from, bounds.to, chosen ?? undefined),
+        api.getGooglePpcLeads(bounds.from, bounds.to, chosen ?? undefined).catch(() => [] as AdLeadRow[]),
+        api.getGooglePpcMoney(bounds.from, bounds.to, chosen ?? undefined).catch(() => null),
+        multi ? api.getGooglePpcDivisions(bounds.from, bounds.to).catch(() => null) : Promise.resolve(report),
       ]);
       if (id !== requestId.current) return;
       setData(d);
       setLeads(l);
       setMoney(m);
+      setReport(rep);
       setFailed(false);
     } catch {
       if (id === requestId.current) setFailed(true);
@@ -61,20 +87,28 @@ export default function GooglePpcView({ initialSelection, initialData, initialLe
   return (
     <div className="mt-4 space-y-6">
       <PeriodFilter value={selection} onChange={changePeriod} timeZone={timeZone} disabled={loading} />
-      {money && <MoneyCard money={money} loading={loading} />}
+      {multi && (
+        <div className={`space-y-3 transition-opacity ${loading ? 'opacity-50' : ''}`}>
+          <DivisionSwitch divisions={report.divisions} value={division} onChange={changeDivision} disabled={loading} />
+          <ByDivision report={report} margins={margins} periodDays={periodDays(periodToBounds(selection, timeZone))} selected={division} />
+          <CampaignDivisions report={report} isOwner={isOwner} onChanged={() => load(selection, division)} />
+        </div>
+      )}
+      {money && <MoneyCard money={money} loading={loading} stripe={multi} />}
       {failed || !data ? (
         <p className="rounded-lg border border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-500">
           Google Ads data could not be loaded. Try again in a moment.
         </p>
-      ) : !data.hasSpend ? (
+      ) : !data.hasSpend && !division ? (
         <p className="rounded-lg border border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-500">
           No Google Ads spend was synced for this period.
         </p>
       ) : (
         <div className={`space-y-6 transition-opacity ${loading ? 'opacity-50' : ''}`} aria-busy={loading}>
-          <Kpis data={data} margins={margins} onMargins={setMargins} money={money} leads={leads} periodDays={periodDays(periodToBounds(selection, timeZone))} />
-          <Campaigns data={data} money={money} />
-          <Pages data={data} money={money} />
+          <Kpis data={data} margins={margins} onMargins={setMargins} money={money} leads={leads} periodDays={periodDays(periodToBounds(selection, timeZone))}
+            report={multi ? report : null} division={division} onAssumptions={() => load(selection, division)} />
+          <Campaigns data={data} money={money} others={division && report ? new Set(report.campaigns.filter((c) => c.division !== division).map((c) => c.campaignId)) : undefined} />
+          <Pages data={data} money={money} division={division} />
           <Leads leads={leads} timeZone={timeZone} isOwner={isOwner} />
         </div>
       )}
@@ -82,7 +116,7 @@ export default function GooglePpcView({ initialSelection, initialData, initialLe
   );
 }
 
-function MoneyCard({ money, loading }: { money: AdLeadMoney; loading: boolean }) {
+function MoneyCard({ money, loading, stripe }: { money: AdLeadMoney; loading: boolean; stripe: boolean }) {
   const older = money.leftToCollect - money.periodLeft;
   const olderLeads = money.leftLeads - money.periodLeftLeads;
   return (
@@ -91,7 +125,7 @@ function MoneyCard({ money, loading }: { money: AdLeadMoney; loading: boolean })
         <div className="min-w-0">
           <div className="text-xs font-medium text-zinc-500">Collected</div>
           <div className="mt-1 text-3xl font-semibold tabular-nums text-zinc-900">{usd0.format(money.collected)}</div>
-          <div className="mt-1 text-xs text-zinc-500">Paid so far by the new Google Ads leads of this period, deposits included.</div>
+          <div className="mt-1 text-xs text-zinc-500">Paid so far by the new Google Ads leads of this period, deposits included{stripe ? ' (Square and Stripe)' : ''}.</div>
           {money.returningClients > 0 && (
             <div className="mt-2 rounded-lg bg-zinc-50 px-3 py-2 text-xs text-zinc-700 ring-1 ring-zinc-200" data-testid="returning-clients">
               <span className="font-semibold tabular-nums text-zinc-900">+ {usd0.format(money.returningCollected)}</span> from returning clients
@@ -129,7 +163,7 @@ function Kpi({ label, value, sub, className = '' }: { label: string; value: stri
   );
 }
 
-function Kpis({ data, margins, onMargins, money, leads, periodDays }: { periodDays: number; data: GooglePpcData; margins: Margins | null; onMargins: (m: Margins | null) => void; money: AdLeadMoney | null; leads: AdLeadRow[] }) {
+function Kpis({ data, margins, onMargins, money, leads, periodDays, report, division, onAssumptions }: { report: DivisionReport | null; division: string | null; onAssumptions: () => Promise<void>; periodDays: number; data: GooglePpcData; margins: Margins | null; onMargins: (m: Margins | null) => void; money: AdLeadMoney | null; leads: AdLeadRow[] }) {
   const r = data.results;
   // One source of truth for revenue: what this period's Google Ads leads have paid since they came in, the same
   // number as Collected above. Falls back to the contact-capture figure only when the money block failed to load.
@@ -143,7 +177,11 @@ function Kpis({ data, margins, onMargins, money, leads, periodDays }: { periodDa
   // Every kind of conversion comes from the same ad spend, so spend divided by one kind is misleading: show each kind's share of the
   // total instead, and the cost of one conversion once, for the total.
   const convAll = r.smsReceived + r.ringostatCalls + r.consultations + r.forms + (money ? money.siteDeposits : 0);
-  const romiAhead = margins
+  // With several divisions the costs differ by division, so the whole is the sum of its parts.
+  const ahead = report ? divisionResults(report.divisions.map((d) => ({ key: d.key, figures: d.current, assumptions: d.assumptions })), margins, periodDays, true) : null;
+  const romiAhead = ahead
+    ? (division ? ahead.find((x) => x.key === division)?.romi ?? null : totalResult(ahead).romi)
+    : margins
     ? romiPercent(revenue + left, data.spend, r.deposits + (money ? money.periodLeftLeads : 0), margins, periodDays)
     : data.spend > 0 ? ((revenue + left - data.spend) / data.spend) * 100 : null;
   return (
@@ -161,7 +199,7 @@ function Kpis({ data, margins, onMargins, money, leads, periodDays }: { periodDa
           className="col-span-2 lg:col-span-1"
           label="ROMI with left to collect"
           value={romiAhead === null ? dash : `${romiAhead.toFixed(0)}%`}
-          sub={`${usd0.format(revenue)} collected + ${usd0.format(left)} left to collect, minus spend${margins ? ' and costs (materials, master, Square fees, agency fee; approx.)' + (margins.agencyMonthly > 0 && periodDays === 0 ? ', the agency fee needs a dated period' : '') : '. Set cost assumptions below to include costs'}`}
+          sub={report ? `${usd0.format(revenue)} collected + ${usd0.format(left)} left to collect, minus spend and the costs of ${division ? 'this division' : 'each division'} (approx.)` : `${usd0.format(revenue)} collected + ${usd0.format(left)} left to collect, minus spend${margins ? ' and costs (materials, master, Square fees, agency fee; approx.)' + (margins.agencyMonthly > 0 && periodDays === 0 ? ', the agency fee needs a dated period' : '') : '. Set cost assumptions below to include costs'}`}
         />
       </div>
       <div className="mt-3 rounded-xl bg-white p-3 ring-1 ring-zinc-200 sm:p-4">
@@ -169,6 +207,10 @@ function Kpis({ data, margins, onMargins, money, leads, periodDays }: { periodDa
         <p className="mt-0.5 text-xs text-zinc-500">Each conversion with the event that fires it. Google Ads shows its own count of the same event, to check against.</p>
         <p className="mt-1 text-sm text-zinc-900"><span className="font-semibold tabular-nums">{num(convAll)}</span> conversions in total, <span className="font-semibold tabular-nums">{perUnit(data.spend, convAll)}</span> of spend per conversion
           <span className="text-xs text-zinc-500"> (all spend divided by every kind below except the secondary ones)</span></p>
+        {division && data.notSplit && notSplitTotal(data.notSplit) > 0 && (
+          <p className="mt-1 text-xs text-amber-700">Not split: {num(notSplitTotal(data.notSplit))} more conversions or taps carry no campaign, so they cannot be given to a division. They are counted in All.</p>
+        )}
+        {division && <p className="mt-1 text-xs text-zinc-500">Split by the campaign of each event; Academy forms are always Academy.</p>}
         <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-7">
           {CONVERSION_EVENTS.map((e) => {
             const ours = e.key === 'sms' ? r.smsReceived : e.key === 'smsTaps' ? r.smsTaps : e.key === 'calls' ? r.callTaps : e.key === 'ringostat' ? r.ringostatCalls
@@ -196,15 +238,20 @@ function Kpis({ data, margins, onMargins, money, leads, periodDays }: { periodDa
           <p className="mt-2">Google also counts other actions (page visits, local actions) that are not in this list, so its total can be higher.</p>
         </details>
       </div>
-      <MarginsEditor margins={margins} onChange={onMargins} />
+      {(!report || !division || division === 'SERVICES') && <MarginsEditor margins={margins} onChange={onMargins} label={report ? 'Services' : 'ROMI'} />}
+      {report?.divisions.filter((d) => d.key !== 'SERVICES' && (!division || division === d.key)).map((d) => (
+        <DivisionCosts key={d.key} division={d} onSaved={onAssumptions} />
+      ))}
       <p className="mt-2 text-xs text-zinc-500">
-        Revenue is everything the Google Ads leads of this period have paid in Square since they came in.
+        Revenue is everything the Google Ads leads of this period have paid in {report ? 'Square and Stripe' : 'Square'} since they came in.
       </p>
     </section>
   );
 }
 
 /** Light, open editor for the rough costs behind ROMI: anyone can change or clear them at any time. */
+const notSplitTotal = (c: NonNullable<GooglePpcData['notSplit']>) => c.smsTaps + c.callTaps + c.consultations + c.forms + c.ringostatCalls + c.smsReceived;
+
 /** Days in a period given as YYYY-MM-DD bounds, both included. */
 function periodDays(b: { from?: string; to?: string }): number {
   if (!b.from || !b.to) return 0;
@@ -212,7 +259,7 @@ function periodDays(b: { from?: string; to?: string }): number {
   return Number.isFinite(ms) ? Math.max(1, Math.round(ms / 86400000) + 1) : 0;
 }
 
-function MarginsEditor({ margins, onChange }: { margins: Margins | null; onChange: (m: Margins | null) => void }) {
+function MarginsEditor({ margins, onChange, label }: { margins: Margins | null; onChange: (m: Margins | null) => void; label: string }) {
   const [open, setOpen] = useState(false);
   const [material, setMaterial] = useState(String(margins?.materialPerProcedure ?? 50));
   const [master, setMaster] = useState(String(margins?.masterPct ?? 45));
@@ -259,7 +306,7 @@ function MarginsEditor({ margins, onChange }: { margins: Margins | null; onChang
   return (
     <div className="mt-3 rounded-xl bg-zinc-50 px-3 py-2 text-xs text-zinc-600">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="min-w-0 break-words">ROMI assumptions: {summary}</span>
+        <span className="min-w-0 break-words">{label} assumptions: {summary}</span>
         <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="min-h-[36px] rounded-lg bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 ring-1 ring-zinc-200">
           {open ? 'Close' : 'Edit'}
         </button>
@@ -321,7 +368,7 @@ function Conv({ parts }: { parts: ConvParts }) {
 /** Every campaign with Google Ads spend: clicks and cost, our conversions (text taps + call taps + consultations booked +
  * deposits from the site + Academy forms), and the money of its leads. Conversions come from the server already matched to the
  * campaign id; what could not be tied to a campaign of this period is listed on its own row so the totals still add up. */
-function Campaigns({ data, money }: { data: GooglePpcData; money: AdLeadMoney | null }) {
+function Campaigns({ data, money, others }: { data: GooglePpcData; money: AdLeadMoney | null; others?: Set<number> }) {
   const byId = new Map<number, AdLeadCampaignMoney>((money?.campaigns ?? []).filter((m) => m.campaignId !== null).map((m) => [m.campaignId as number, m]));
   const known = new Set(data.campaigns.map((c) => Number(c.campaignId)));
   const extra = (money?.campaigns ?? []).filter((m) => m.campaignId === null || !known.has(m.campaignId));
@@ -379,7 +426,7 @@ function Campaigns({ data, money }: { data: GooglePpcData; money: AdLeadMoney | 
         {extra.map((m) => (
           <li key={m.campaign ?? 'none'} className="rounded-xl bg-white p-3 ring-1 ring-zinc-200">
             <div className="min-w-0 break-words text-sm font-medium text-zinc-900">
-              {m.campaign ?? 'No campaign recorded'}{m.campaign && <span className="ml-1 text-xs text-zinc-400">(no spend this period)</span>}
+              {m.campaign ?? 'No campaign recorded'}{m.campaign && <span className="ml-1 text-xs text-zinc-400">{extraNote(m, others)}</span>}
             </div>
             <dl className="mt-2 grid grid-cols-3 gap-2 text-xs">
               <Cell label="Site deposits" value={num(m.siteDeposits)} />
@@ -448,7 +495,7 @@ function Campaigns({ data, money }: { data: GooglePpcData; money: AdLeadMoney | 
             })}
             {extra.map((m) => (
               <tr key={m.campaign ?? 'none'} className="border-t border-zinc-100 align-top text-zinc-600">
-                <td className="px-3 py-2">{m.campaign ?? 'No campaign recorded'}{m.campaign && <span className="ml-1 text-xs text-zinc-400">(no spend this period)</span>}</td>
+                <td className="px-3 py-2">{m.campaign ?? 'No campaign recorded'}{m.campaign && <span className="ml-1 text-xs text-zinc-400">{extraNote(m, others)}</span>}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{dash}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{dash}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{dash}</td>
@@ -491,6 +538,9 @@ function Campaigns({ data, money }: { data: GooglePpcData; money: AdLeadMoney | 
   );
 }
 
+const extraNote = (m: AdLeadCampaignMoney, others?: Set<number>) =>
+  m.campaignId !== null && others?.has(m.campaignId) ? '(campaign of another division)' : '(no spend this period)';
+
 type PageRow = { key: string; name: string; visitors: number | null; sms: number; calls: number; consultations: number; deposits: number; forms: number };
 
 function RateBar({ value, max }: { value: number; max: number }) {
@@ -504,12 +554,12 @@ function RateBar({ value, max }: { value: number; max: number }) {
 /** Every conversion type by landing page. Conversion rate = text taps + call taps + consultations booked + deposits
  * from the site, divided by the visits of the page. Deposits are counted for leads created in the period and
  * assigned to the page the lead first landed on. */
-function Pages({ data, money }: { data: GooglePpcData; money: AdLeadMoney | null }) {
+function Pages({ data, money, division }: { data: GooglePpcData; money: AdLeadMoney | null; division: string | null }) {
   const byPage = money?.siteDepositsByPage ?? {};
   const known = new Set(data.pages.map((p) => p.slug));
   const rows: PageRow[] = data.pages.map((p) => ({ key: p.slug, name: p.name, visitors: p.visitors, sms: p.smsReceived, calls: p.callTaps, consultations: p.consultations, deposits: byPage[p.slug] ?? 0, forms: p.forms }));
   const unplaced = Object.entries(byPage).filter(([slug]) => !known.has(slug)).reduce((t, [, n]) => t + n, 0);
-  if (unplaced > 0) rows.push({ key: 'unplaced', name: 'Page not recorded', visitors: null, sms: 0, calls: 0, consultations: 0, deposits: unplaced, forms: 0 });
+  if (unplaced > 0) rows.push({ key: 'unplaced', name: division ? 'Other or not recorded page' : 'Page not recorded', visitors: null, sms: 0, calls: 0, consultations: 0, deposits: unplaced, forms: 0 });
   if (rows.length === 0) return null;
   const conv = (r: PageRow) => r.sms + r.consultations + r.deposits + r.forms;
   const hasForms = rows.some((r) => r.forms > 0);
