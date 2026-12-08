@@ -29,3 +29,26 @@ test('the agency fee is spread over the days of the period', () => {
   // Without a period length nothing is charged
   assert.equal(R.profitAfterCosts(6000, 10, withFee), 2620);
 });
+
+test('the breakdown reproduces the ROMI of the card step by step', () => {
+  const withFee = { ...m, agencyMonthly: 700 };
+  // 4150 collected + 4450 left, 20 procedures, $2,034 spend, 26 days
+  const b = R.romiBreakdown(4150, 4450, 2034, 20, withFee, 26);
+  assert.equal(b.revenue, 8600);
+  assert.equal(Math.round(b.master), 3870);
+  assert.equal(Math.round(b.square), 258);
+  assert.equal(b.materials, 1000);
+  assert.equal(Math.round(b.agency), 598);
+  assert.equal(Math.round(b.profitAfterCosts), 2874);
+  assert.equal(Math.round(b.net), 840);
+  // the same percentage the card prints
+  assert.equal(Math.round(b.romi), Math.round(R.romiPercent(8600, 2034, 20, withFee, 26)));
+});
+
+test('the breakdown says when the agency fee is left out and when there is no spend', () => {
+  const withFee = { ...m, agencyMonthly: 700 };
+  const noDates = R.romiBreakdown(1000, 0, 500, 2, withFee, 0);
+  assert.equal(noDates.agencyCounted, false);
+  assert.equal(noDates.agency, 0);
+  assert.equal(R.romiBreakdown(1000, 0, 0, 2, withFee, 10).romi, null);
+});
