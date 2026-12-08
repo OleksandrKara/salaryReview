@@ -413,8 +413,9 @@ export const serverApi = {
     return serverFetch<MarketingCac>(`/api/owner/marketing/cac?${query.toString()}`);
   },
 
-  getGooglePpcDivisions: (from?: string, to?: string) => {
+  getGooglePpcDivisions: (from?: string, to?: string, compare = true) => {
     const query = new URLSearchParams();
+    if (!compare) query.set('compare', 'false');
     if (from) query.set('from', from);
     if (to) query.set('to', to);
     return serverFetch<DivisionReport>(`/api/owner/marketing/google-ppc/divisions?${query.toString()}`);

@@ -797,8 +797,9 @@ export const api = {
     return proxyGet<MarketingCac>(`/api/owner/marketing/cac?${params.toString()}`);
   },
 
-  getGooglePpcDivisions: (from?: string, to?: string) => {
+  getGooglePpcDivisions: (from?: string, to?: string, compare = true) => {
     const params = new URLSearchParams();
+    if (!compare) params.set('compare', 'false');
     if (from) params.set('from', from);
     if (to) params.set('to', to);
     return proxyGet<DivisionReport>(`/api/owner/marketing/google-ppc/divisions?${params.toString()}`);

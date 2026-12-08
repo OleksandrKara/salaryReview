@@ -39,6 +39,13 @@ public class DivisionService {
     private final JdbcTemplate jdbc;
     private final CurrentBusinessContext business;
 
+    // Bumped whenever a campaign is moved to another division: the cached report numbers key on it.
+    private static final java.util.concurrent.atomic.AtomicLong VERSION = new java.util.concurrent.atomic.AtomicLong();
+
+    public static long version() {
+        return VERSION.get();
+    }
+
     public DivisionService(JdbcTemplate jdbc, CurrentBusinessContext business) {
         this.jdbc = jdbc;
         this.business = business;
@@ -85,6 +92,7 @@ public class DivisionService {
                 Boolean.class, business.id(), campaignId))) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "no such campaign");
         }
+        VERSION.incrementAndGet();
         if (division == null || division.isBlank()) {
             jdbc.update("DELETE FROM ad_campaign_division WHERE business_id = ? AND campaign_id = ?", business.id(), campaignId);
             return;

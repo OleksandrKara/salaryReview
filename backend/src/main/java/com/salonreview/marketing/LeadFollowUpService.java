@@ -882,6 +882,22 @@ public class LeadFollowUpService {
     }
 
     /** Same as {@link #customerIds(LeadView)}, from the raw fields of a lead row. */
+    /** Merged Square profiles of one business: old id to the surviving id, and the surviving id to its old ones. */
+    private record Aliases(java.util.Map<String, String> currentOf, java.util.Map<String, List<String>> oldOf) {
+    }
+
+    private final TtlCache<Long, Aliases> aliasIndex = new TtlCache<>(60_000);
+
+    private Aliases loadAliases(long businessId) {
+        java.util.Map<String, String> currentOf = new java.util.HashMap<>();
+        java.util.Map<String, List<String>> oldOf = new java.util.HashMap<>();
+        jdbc.query("SELECT old_id, current_id FROM square_customer_alias WHERE business_id = ? AND current_id IS NOT NULL", rs -> {
+            currentOf.put(rs.getString(1), rs.getString(2));
+            oldOf.computeIfAbsent(rs.getString(2), k -> new java.util.ArrayList<>()).add(rs.getString(1));
+        }, businessId);
+        return new Aliases(currentOf, oldOf);
+    }
+
     List<String> customerIdsOf(String squareCustomerId, String phoneNumber, String emailAddress) {
         java.util.LinkedHashSet<String> ids = new java.util.LinkedHashSet<>();
         if (squareCustomerId == null) return List.of();
@@ -898,10 +914,13 @@ public class LeadFollowUpService {
         }
         // Square merged profiles: an id that is gone maps to the profile that survived, and the other ids of that
         // profile (old ones on earlier payments) belong to the same person.
-        ids.addAll(jdbc.queryForList("SELECT current_id FROM square_customer_alias WHERE business_id = ? AND current_id IS NOT NULL "
-                + "AND old_id IN (" + marks(ids.size()) + ")", String.class, args(business.id(), List.copyOf(ids))));
-        ids.addAll(jdbc.queryForList("SELECT old_id FROM square_customer_alias WHERE business_id = ? "
-                + "AND current_id IN (" + marks(ids.size()) + ")", String.class, args(business.id(), List.copyOf(ids))));
+        // One cached read of the whole alias table (a few hundred rows) instead of two queries for every lead.
+        var aliases = aliasIndex.get(business.id(), () -> loadAliases(business.id()));
+        for (String id : List.copyOf(ids)) {
+            String current = aliases.currentOf().get(id);
+            if (current != null) ids.add(current);
+        }
+        for (String id : List.copyOf(ids)) ids.addAll(aliases.oldOf().getOrDefault(id, List.of()));
         return List.copyOf(ids);
     }
 

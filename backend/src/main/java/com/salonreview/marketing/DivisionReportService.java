@@ -73,12 +73,17 @@ public class DivisionReportService {
     }
 
     public Report report(LocalDate from, LocalDate to) {
+        return report(from, to, true);
+    }
+
+    /** {@code compare} false leaves out the period before (the page asks for it separately, after the first paint). */
+    public Report report(LocalDate from, LocalDate to, boolean compare) {
         List<DivisionService.Division> list = divisions.list();
         if (list.size() < 2) {
             return new Report(list.stream().map(d -> new Row(d.key(), d.name(), null, null, null)).toList(), List.of(), null, null, null);
         }
         LocalDate previousFrom = null, previousTo = null;
-        if (from != null && to != null && !to.isBefore(from)) {
+        if (compare && from != null && to != null && !to.isBefore(from)) {
             previousTo = from.minusDays(1);
             previousFrom = previousTo.minusDays(ChronoUnit.DAYS.between(from, to));
         }
@@ -98,7 +103,15 @@ public class DivisionReportService {
                 previousFrom == null ? null : previousFrom.toString(), previousTo == null ? null : previousTo.toString());
     }
 
+    // The figures take many queries (every lead of the period is looked at) and move slowly: kept for a minute.
+    private final TtlCache<String, Map<String, Figures>> figuresCache = new TtlCache<>(60_000);
+
     private Map<String, Figures> figures(List<DivisionService.Division> list, LocalDate from, LocalDate to) {
+        String key = business.id() + "|" + from + "|" + to + "|" + DivisionService.version();
+        return figuresCache.get(key, () -> computeFigures(list, from, to));
+    }
+
+    private Map<String, Figures> computeFigures(List<DivisionService.Division> list, LocalDate from, LocalDate to) {
         var money = ads.byDivision(from, to);
         var assignments = divisions.assignments();
         var spent = campaignMicros(from, to);

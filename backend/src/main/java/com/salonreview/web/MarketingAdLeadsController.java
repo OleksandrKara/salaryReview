@@ -68,8 +68,9 @@ public class MarketingAdLeadsController {
     @GetMapping("/google-ppc/divisions")
     public com.salonreview.marketing.DivisionReportService.Report divisions(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return report.report(from, to);
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false, defaultValue = "true") boolean compare) {
+        return report.report(from, to, compare);
     }
 
     public record CampaignDivision(long campaignId, String division) {}
