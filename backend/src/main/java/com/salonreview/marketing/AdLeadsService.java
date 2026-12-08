@@ -219,6 +219,13 @@ public class AdLeadsService {
 
     /** Square customer ids of every Google Ads lead, with the division of the lead. */
     public Map<String, String> divisionOfGoogleCustomers() {
+        // Looks at every Google Ads lead ever: kept for five minutes (and dropped when a campaign changes division).
+        return divisionOfCustomersCache.get(business.id() + "|" + DivisionService.version(), this::computeDivisionOfGoogleCustomers);
+    }
+
+    private final TtlCache<String, Map<String, String>> divisionOfCustomersCache = new TtlCache<>(300_000);
+
+    private Map<String, String> computeDivisionOfGoogleCustomers() {
         Context ctx = context();
         var all = leads.search(new LeadFollowUpService.LeadFilter(List.of(GOOGLE_SOURCE), null, null, null, null, null,
                 "created", false, false), 0, 1000).items().stream().map(i -> i.lead()).toList();

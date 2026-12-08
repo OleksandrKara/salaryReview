@@ -43,7 +43,7 @@ const signed = (n: number) => `${n < 0 ? '-' : ''}${usd2.format(Math.abs(n))}`;
 const times = (n: number | null) => (n === null ? '-' : `${n.toFixed(2)}x`);
 const pct = (n: number | null) => (n === null ? '-' : `${n.toFixed(0)}%`);
 
-export function ByDivision({ report, margins, periodDays, selected }: { report: DivisionReport; margins: Margins | null; periodDays: number; selected: string | null }) {
+export function ByDivision({ report, margins, periodDays, selected, comparing = false }: { report: DivisionReport; margins: Margins | null; periodDays: number; selected: string | null; comparing?: boolean }) {
   const input = (rows: DivisionRow[], which: 'current' | 'previous') => rows.map((d) => ({ key: d.key, figures: d[which] ?? d.current, assumptions: d.assumptions }));
   const results = divisionResults(input(report.divisions, 'current'), margins, periodDays);
   const previous = report.previousFrom ? divisionResults(input(report.divisions, 'previous'), margins, periodDays) : null;
@@ -146,7 +146,7 @@ export function ByDivision({ report, margins, periodDays, selected }: { report: 
       <div className="mt-2 space-y-1 text-xs text-zinc-500">
         <p>
           Profit after costs = revenue minus the costs below, the agency fee ({money(margins?.agencyMonthly ?? 0)} a month, shared by ad spend{periodDays === 0 ? ', not charged for All time' : ''}) and the ad spend.
-          {report.previousFrom ? ` Compared with ${report.previousFrom} to ${report.previousTo}; those leads have had more time to pay.` : ' No comparison without a dated period.'}
+          {report.previousFrom ? ` Compared with ${report.previousFrom} to ${report.previousTo}; those leads have had more time to pay.` : comparing ? ' Loading the comparison with the previous period.' : ' No comparison without a dated period.'}
         </p>
         {missing.length > 0 && <p className="text-amber-700">Not set, so profit looks higher than it is. {missing.join('. ')}.</p>}
         {report.unmatched && report.unmatched.allCount > 0 && (

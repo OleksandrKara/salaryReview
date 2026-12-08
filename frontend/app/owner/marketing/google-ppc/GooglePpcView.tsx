@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { api } from '../../../lib/api';
 import type { AdLeadCampaignMoney, AdLeadMoney, AdLeadRow, DivisionReport, GooglePpcData, Margins } from '../../../lib/types';
@@ -19,6 +19,27 @@ const usd2 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD'
 const num = (n: number) => n.toLocaleString('en-US');
 const dash = '-';
 
+/** A year-long cookie; blocked cookies only mean the tab opens on its default next time. */
+function rememberCookie(name: string, value: string) {
+  try {
+    document.cookie = `${name}=${value}; path=/; max-age=31536000; samesite=lax`;
+  } catch {
+    // cookies blocked
+  }
+}
+
+/** The division in a cookie and in the address, so a reload or a shared link opens on it. */
+function rememberDivision(next: string | null) {
+  try {
+    rememberCookie(PPC_DIVISION_COOKIE, next ?? 'all');
+    const url = new URL(window.location.href);
+    url.searchParams.set('division', (next ?? 'all').toLowerCase());
+    window.history.replaceState(window.history.state, '', url);
+  } catch {
+    // history blocked: the choice still applies to this visit
+  }
+}
+
 /** "38% of conversions", or nothing when there are none. */
 const convShare = (n: number, total: number) => (total > 0 ? `${Math.round((n / total) * 100)}% of conversions` : 'no conversions yet');
 const perUnit = (spend: number, n: number) => (n > 0 ? usd2.format(spend / n) : dash);
@@ -34,32 +55,53 @@ export default function GooglePpcView({ initialSelection, initialData, initialLe
   const [selection, setSelection] = useState<PeriodSelection>(initialSelection);
 
   const [report, setReport] = useState(initialReport);
+  // The comparison with the previous period arrives after the first paint, so the table does not wait for it.
+  const firstBounds = periodToBounds(initialSelection, timeZone);
+  const [comparing, setComparing] = useState(!!initialReport && initialReport.divisions.length > 1 && !initialReport.previousFrom && !!firstBounds.from && !!firstBounds.to);
+  const compareId = useRef(0);
   const [division, setDivision] = useState(initialDivision);
   // A business with one division sees the page exactly as before: no switch, no table.
   const multi = !!report && report.divisions.length > 1;
 
   async function changePeriod(next: PeriodSelection) {
     setSelection(next);
-    try {
-      document.cookie = `${PPC_PERIOD_COOKIE}=${periodToCookie(next)}; path=/; max-age=31536000; samesite=lax`;
-    } catch {
-      // cookies blocked: the tab simply opens on its default period next time
-    }
+    rememberCookie(PPC_PERIOD_COOKIE, periodToCookie(next));
     await load(next, division);
   }
 
   async function changeDivision(next: string | null) {
     setDivision(next);
-    try {
-      document.cookie = `${PPC_DIVISION_COOKIE}=${next ?? 'all'}; path=/; max-age=31536000; samesite=lax`;
-      const url = new URL(window.location.href);
-      url.searchParams.set('division', (next ?? 'all').toLowerCase());
-      window.history.replaceState(window.history.state, '', url);
-    } catch {
-      // cookies or history blocked: the choice still applies to this visit
-    }
+    rememberDivision(next);
     await load(selection, next);
   }
+
+  async function loadComparison(from?: string, to?: string) {
+    if (!from || !to) return;
+    const id = ++compareId.current;
+    setComparing(true);
+    try {
+      const full = await api.getGooglePpcDivisions(from, to, true);
+      if (id === compareId.current) setReport(full);
+    } catch {
+      // the table stays without trends
+    } finally {
+      if (id === compareId.current) setComparing(false);
+    }
+  }
+
+  // The first paint comes without the comparison: fetch it once the page is up.
+  useEffect(() => {
+    if (!comparing || !firstBounds.from || !firstBounds.to) return;
+    let live = true;
+    const id = ++compareId.current;
+    api.getGooglePpcDivisions(firstBounds.from, firstBounds.to, true)
+      .then((full) => { if (live && id === compareId.current) setReport(full); })
+      .catch(() => { /* the table stays without trends */ })
+      .finally(() => { if (live && id === compareId.current) setComparing(false); });
+    return () => { live = false; };
+    // once, for the first paint
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function load(next: PeriodSelection, chosen: string | null) {
     const bounds = periodToBounds(next, timeZone);
@@ -70,7 +112,7 @@ export default function GooglePpcView({ initialSelection, initialData, initialLe
         api.getGooglePpc(bounds.from, bounds.to, chosen ?? undefined),
         api.getGooglePpcLeads(bounds.from, bounds.to, chosen ?? undefined).catch(() => [] as AdLeadRow[]),
         api.getGooglePpcMoney(bounds.from, bounds.to, chosen ?? undefined).catch(() => null),
-        multi ? api.getGooglePpcDivisions(bounds.from, bounds.to).catch(() => null) : Promise.resolve(report),
+        multi ? api.getGooglePpcDivisions(bounds.from, bounds.to, false).catch(() => null) : Promise.resolve(report),
       ]);
       if (id !== requestId.current) return;
       setData(d);
@@ -78,6 +120,7 @@ export default function GooglePpcView({ initialSelection, initialData, initialLe
       setMoney(m);
       setReport(rep);
       setFailed(false);
+      if (multi && rep) void loadComparison(bounds.from, bounds.to);
     } catch {
       if (id === requestId.current) setFailed(true);
     } finally {
@@ -91,7 +134,7 @@ export default function GooglePpcView({ initialSelection, initialData, initialLe
       {multi && (
         <div className={`space-y-3 transition-opacity ${loading ? 'opacity-50' : ''}`}>
           <DivisionSwitch divisions={report.divisions} value={division} onChange={changeDivision} disabled={loading} />
-          <ByDivision report={report} margins={margins} periodDays={periodDays(periodToBounds(selection, timeZone))} selected={division} />
+          <ByDivision report={report} margins={margins} periodDays={periodDays(periodToBounds(selection, timeZone))} selected={division} comparing={comparing} />
           <CampaignDivisions report={report} isOwner={isOwner} onChanged={() => load(selection, division)} />
         </div>
       )}
