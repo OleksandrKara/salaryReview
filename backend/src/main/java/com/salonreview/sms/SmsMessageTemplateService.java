@@ -63,7 +63,8 @@ public class SmsMessageTemplateService {
         String body = overrides.findByBusinessIdAndTemplateKeyAndVariantIndex(businessId, templateKey, variantIndex)
                 .map(SmsTemplateOverride::getBody)
                 .orElseGet(() -> def.defaultBodies().get(variantIndex));
-        return substitute(body, variables);
+        // An emoji or long dash typed into a template by hand would turn the text into Unicode and double its price.
+        return SmsText.plain(substitute(body, variables));
     }
 
     private int pickVariantIndex(TemplateDefault def, Long businessId, String phoneNumber) {

@@ -87,7 +87,7 @@ public final class SmsMessageTemplateCatalog {
             Map.entry("four_hand_request_received", new TemplateDefault(
                     "four_hand_request_received", "four_hand_request", SmsMessageClass.TRANSACTIONAL,
                     "Request confirmation",
-                    List.of("Hi {{name}}! Got your 4-Hand request for {{preferredTime}} 💛 Our team will text you "
+                    List.of("Hi {{name}}! Got your 4-Hand request for {{preferredTime}}. Our team will text you "
                             + "shortly to confirm timing & pricing! -{{businessName}}"),
                     List.of("name", "preferredTime", "businessName")
             )),
@@ -158,15 +158,15 @@ public final class SmsMessageTemplateCatalog {
                     "checkout_rating_request_with_technician", "checkout_review_request", SmsMessageClass.TRANSACTIONAL,
                     "Rating request (technician known)",
                     List.of(
-                            "{{greeting}} It's {{sender}} 💛 You were with {{technician}} today. How'd we do? "
+                            "{{greeting}} It's {{sender}}. You were with {{technician}} today. How'd we do? "
                                     + "Just reply with a number, 1 to 5!",
-                            "{{greeting}} {{sender}} here 💛 How'd your appointment with {{technician}} go today? "
+                            "{{greeting}} {{sender}} here. How'd your appointment with {{technician}} go today? "
                                     + "Reply with a number 1-5, I read every one!",
-                            "{{greeting}} {{sender}} checking in 💛 {{technician}} took care of you today — how'd "
+                            "{{greeting}} {{sender}} checking in. {{technician}} took care of you today, how'd "
                                     + "everything turn out? Just text back 1 to 5!",
-                            "Hey, {{sender}} here again 💛 Quick one — how was your visit with {{technician}} "
+                            "Hey, {{sender}} here again. Quick one, how was your visit with {{technician}} "
                                     + "today? A number from 1-5 tells me everything!",
-                            "{{greeting}} It's {{sender}} 💛 Hope {{technician}} took great care of you today! "
+                            "{{greeting}} It's {{sender}}. Hope {{technician}} took great care of you today! "
                                     + "Mind rating it 1-5 real quick?"
                     ),
                     List.of("greeting", "sender", "technician")
@@ -175,15 +175,15 @@ public final class SmsMessageTemplateCatalog {
                     "checkout_rating_request_no_technician", "checkout_review_request", SmsMessageClass.TRANSACTIONAL,
                     "Rating request (technician unknown)",
                     List.of(
-                            "{{greeting}} It's {{sender}} from {{businessName}} 💛 I like to personally check in after "
+                            "{{greeting}} It's {{sender}} from {{businessName}}. I like to personally check in after "
                                     + "every visit. How'd we do? Just reply with a number, 1 to 5!",
-                            "{{greeting}} {{sender}} from {{businessName}} here 💛 Always love checking in after a "
-                                    + "visit — how'd today go? Reply 1 to 5!",
-                            "Hey! {{sender}} with {{businessName}} 💛 How was everything today? A quick number, "
+                            "{{greeting}} {{sender}} from {{businessName}} here. Always love checking in after a "
+                                    + "visit, how'd today go? Reply 1 to 5!",
+                            "Hey! {{sender}} with {{businessName}}. How was everything today? A quick number, "
                                     + "1-5, means a lot to me!",
-                            "{{greeting}} It's {{sender}} 💛 Just wanted to personally follow up — how did your "
+                            "{{greeting}} It's {{sender}}. Just wanted to personally follow up, how did your "
                                     + "visit with us at {{businessName}} go? 1 to 5!",
-                            "{{greeting}} {{sender}} here from {{businessName}} 💛 Checking in like I always do — "
+                            "{{greeting}} {{sender}} here from {{businessName}}. Checking in like I always do, "
                                     + "mind rating today 1-5?"
                     ),
                     List.of("greeting", "sender", "businessName")
@@ -192,15 +192,15 @@ public final class SmsMessageTemplateCatalog {
                     "checkout_review_positive", "checkout_review_request", SmsMessageClass.TRANSACTIONAL,
                     "5-star reply: ask for a Google review",
                     List.of(
-                            "Yay, so happy to hear that! 🎉 Since you loved it, mind leaving a quick Google review? "
+                            "Yay, so happy to hear that! Since you loved it, mind leaving a quick Google review? "
                                     + "Takes 10 seconds and really helps our small business: {{link}} -{{sender}}",
-                            "Yay!! 🎉 So glad you loved it! Would you mind dropping a quick Google review for us? "
+                            "Yay!! So glad you loved it! Would you mind dropping a quick Google review for us? "
                                     + "It genuinely helps a small business like ours: {{link}} -{{sender}}",
-                            "That makes my day! 🎉 If you have 10 seconds, a Google review would mean the world "
+                            "That makes my day! If you have 10 seconds, a Google review would mean the world "
                                     + "to us: {{link}} -{{sender}}",
-                            "So happy to hear that!! 🎉 Reviews from clients like you are what keep us going — "
+                            "So happy to hear that!! Reviews from clients like you are what keep us going, "
                                     + "would you leave us one here? {{link}} -{{sender}}",
-                            "Love that! 🎉 Since you're happy, could you share it with a quick Google review? "
+                            "Love that! Since you're happy, could you share it with a quick Google review? "
                                     + "Takes just a moment: {{link}} -{{sender}}"
                     ),
                     List.of("link", "sender")
@@ -215,15 +215,15 @@ public final class SmsMessageTemplateCatalog {
                     "checkout_review_positive_detail", "checkout_review_request", SmsMessageClass.TRANSACTIONAL,
                     "5-star reply: ask for a Google review, mention the service (A/B)",
                     List.of(
-                            "Yay, so happy to hear that! 🎉 Mind leaving a quick Google review? Mentioning which "
+                            "Yay, so happy to hear that! Mind leaving a quick Google review? Mentioning which "
                                     + "service you had helps others looking for the same thing find us: {{link}} -{{sender}}",
-                            "Yay!! 🎉 So glad you loved it! Would you mind dropping a quick Google review? A few words "
+                            "Yay!! So glad you loved it! Would you mind dropping a quick Google review? A few words "
                                     + "about what you had done really helps people choosing a studio: {{link}} -{{sender}}",
-                            "That makes my day! 🎉 If you have a minute, a Google review would mean the world to us. "
+                            "That makes my day! If you have a minute, a Google review would mean the world to us. "
                                     + "Saying which service you got helps others find it: {{link}} -{{sender}}",
-                            "So happy to hear that!! 🎉 Would you leave us a quick Google review? Mention what you came "
+                            "So happy to hear that!! Would you leave us a quick Google review? Mention what you came "
                                     + "in for, it helps the next client decide: {{link}} -{{sender}}",
-                            "Love that! 🎉 Could you share it in a quick Google review? Telling people which service "
+                            "Love that! Could you share it in a quick Google review? Telling people which service "
                                     + "you had makes it so much more helpful: {{link}} -{{sender}}"
                     ),
                     List.of("link", "sender")
@@ -233,15 +233,15 @@ public final class SmsMessageTemplateCatalog {
                     "checkout_review_positive_yelpfirst", "checkout_review_request", SmsMessageClass.TRANSACTIONAL,
                     "5-star reply: ask for a Yelp review (while Google reviews are paused)",
                     List.of(
-                            "Yay, so happy to hear that! 🎉 Since you loved it, mind leaving a quick Yelp review? "
+                            "Yay, so happy to hear that! Since you loved it, mind leaving a quick Yelp review? "
                                     + "Takes 10 seconds and really helps our small business: {{link}} -{{sender}}",
-                            "Yay!! 🎉 So glad you loved it! Would you mind dropping a quick Yelp review for us? "
+                            "Yay!! So glad you loved it! Would you mind dropping a quick Yelp review for us? "
                                     + "It genuinely helps a small business like ours: {{link}} -{{sender}}",
-                            "That makes my day! 🎉 If you have 10 seconds, a Yelp review would mean the world "
+                            "That makes my day! If you have 10 seconds, a Yelp review would mean the world "
                                     + "to us: {{link}} -{{sender}}",
-                            "So happy to hear that!! 🎉 Reviews from clients like you are what keep us going. "
+                            "So happy to hear that!! Reviews from clients like you are what keep us going. "
                                     + "Would you leave us one on Yelp? {{link}} -{{sender}}",
-                            "Love that! 🎉 Since you're happy, could you share it with a quick Yelp review? "
+                            "Love that! Since you're happy, could you share it with a quick Yelp review? "
                                     + "Takes just a moment: {{link}} -{{sender}}"
                     ),
                     List.of("link", "sender")
@@ -250,15 +250,15 @@ public final class SmsMessageTemplateCatalog {
                     "checkout_review_positive_yelpfirst_detail", "checkout_review_request", SmsMessageClass.TRANSACTIONAL,
                     "5-star reply: ask for a Yelp review, mention the service (A/B, while Google reviews are paused)",
                     List.of(
-                            "Yay, so happy to hear that! 🎉 Mind leaving a quick Yelp review? Mentioning which "
+                            "Yay, so happy to hear that! Mind leaving a quick Yelp review? Mentioning which "
                                     + "service you had helps others looking for the same thing find us: {{link}} -{{sender}}",
-                            "Yay!! 🎉 So glad you loved it! Would you mind dropping a quick Yelp review? A few words "
+                            "Yay!! So glad you loved it! Would you mind dropping a quick Yelp review? A few words "
                                     + "about what you had done really helps people choosing a studio: {{link}} -{{sender}}",
-                            "That makes my day! 🎉 If you have a minute, a Yelp review would mean the world to us. "
+                            "That makes my day! If you have a minute, a Yelp review would mean the world to us. "
                                     + "Saying which service you got helps others find it: {{link}} -{{sender}}",
-                            "So happy to hear that!! 🎉 Would you leave us a quick Yelp review? Mention what you came "
+                            "So happy to hear that!! Would you leave us a quick Yelp review? Mention what you came "
                                     + "in for, it helps the next client decide: {{link}} -{{sender}}",
-                            "Love that! 🎉 Could you share it in a quick Yelp review? Telling people which service "
+                            "Love that! Could you share it in a quick Yelp review? Telling people which service "
                                     + "you had makes it so much more helpful: {{link}} -{{sender}}"
                     ),
                     List.of("link", "sender")
@@ -267,11 +267,11 @@ public final class SmsMessageTemplateCatalog {
                     "checkout_review_positive_yelpdone", "checkout_review_request", SmsMessageClass.TRANSACTIONAL,
                     "5-star reply: already reviewed on Yelp (while Google reviews are paused), ask for feedback",
                     List.of(
-                            "So glad you loved it again! 💕 You've already left us a Yelp review. If there's any "
+                            "So glad you loved it again! You've already left us a Yelp review. If there's any "
                                     + "specific feedback this time, we'd love to hear it here: {{link}} -{{businessName}}",
-                            "Amazing, another 5 stars! 💕 You've already reviewed us on Yelp, so if there's anything "
+                            "Amazing, another 5 stars! You've already reviewed us on Yelp, so if there's anything "
                                     + "specific about today we'd love to hear it: {{link}} -{{businessName}}",
-                            "You're the best 💕 Since you've already left us a review, if anything stood out about "
+                            "You're the best. Since you've already left us a review, if anything stood out about "
                                     + "today we'd love to know: {{link}} -{{businessName}}"
                     ),
                     List.of("link", "businessName")
@@ -280,15 +280,15 @@ public final class SmsMessageTemplateCatalog {
                     "checkout_review_positive_yelp", "checkout_review_request", SmsMessageClass.TRANSACTIONAL,
                     "5-star reply: already reviewed on Google, ask for a Yelp review",
                     List.of(
-                            "Yay, so happy to hear that! 🎉 Since you're already one of our Google reviewers, mind "
+                            "Yay, so happy to hear that! Since you're already one of our Google reviewers, mind "
                                     + "also leaving us a quick Yelp review? Takes 10 seconds: {{link}} -{{sender}}",
-                            "Yay!! 🎉 So glad you loved it again! Would you mind also dropping us a quick review on "
+                            "Yay!! So glad you loved it again! Would you mind also dropping us a quick review on "
                                     + "Yelp this time? It really helps: {{link}} -{{sender}}",
-                            "That makes my day! 🎉 You've already got us covered on Google — a Yelp review would "
+                            "That makes my day! You've already got us covered on Google, a Yelp review would "
                                     + "mean just as much: {{link}} -{{sender}}",
-                            "So happy to hear that!! 🎉 If you have a spare moment, a Yelp review would help just "
+                            "So happy to hear that!! If you have a spare moment, a Yelp review would help just "
                                     + "as much as your Google one did: {{link}} -{{sender}}",
-                            "Love that! 🎉 Since you're already a Google reviewer of ours, could you share the love "
+                            "Love that! Since you're already a Google reviewer of ours, could you share the love "
                                     + "on Yelp too? Takes just a moment: {{link}} -{{sender}}"
                     ),
                     List.of("link", "sender")
@@ -297,16 +297,16 @@ public final class SmsMessageTemplateCatalog {
                     "checkout_review_positive_repeat", "checkout_review_request", SmsMessageClass.TRANSACTIONAL,
                     "5-star reply: already reviewed on both Google and Yelp before",
                     List.of(
-                            "So glad you loved it again! 💕 You've already left us reviews on Google and Yelp "
+                            "So glad you loved it again! You've already left us reviews on Google and Yelp "
                                     + "before. If there's any specific feedback this time, we'd love to hear it here: "
                                     + "{{link}} -{{businessName}}",
-                            "Amazing, another 5 stars! 💕 You've already left us a Google and a Yelp review, so if "
+                            "Amazing, another 5 stars! You've already left us a Google and a Yelp review, so if "
                                     + "there's anything specific about today we'd love to hear it: {{link}} -{{businessName}}",
-                            "So glad it was another great visit! 💕 Since you've already reviewed us on Google and "
+                            "So glad it was another great visit! Since you've already reviewed us on Google and "
                                     + "Yelp, feel free to share any thoughts on today here instead: {{link}} -{{businessName}}",
-                            "You're the best 💕 Since you've already left us reviews, if anything stood out about "
+                            "You're the best. Since you've already left us reviews, if anything stood out about "
                                     + "today we'd love to know: {{link}} -{{businessName}}",
-                            "Thrilled you loved it again! 💕 No need for another public review, but if you have "
+                            "Thrilled you loved it again! No need for another public review, but if you have "
                                     + "any feedback on today specifically, share it here: {{link}} -{{businessName}}"
                     ),
                     List.of("link", "businessName")
@@ -321,15 +321,15 @@ public final class SmsMessageTemplateCatalog {
                     "checkout_review_negative", "checkout_review_request", SmsMessageClass.TRANSACTIONAL,
                     "Low-rating reply: service recovery",
                     List.of(
-                            "I'm really sorry today wasn't a 5 for you 💛 I'd love to make it right personally. "
+                            "I'm really sorry today wasn't a 5 for you. I'd love to make it right personally. "
                                     + "Just reply and let me know what happened! -{{sender}}, Manager",
-                            "I'm sorry to hear today wasn't a 5 💛 I really want to make this right — can you tell "
+                            "I'm sorry to hear today wasn't a 5. I really want to make this right, can you tell "
                                     + "me what happened? -{{sender}}, Manager",
-                            "That's not the experience I want for you 💛 Please reply and let me know what went "
+                            "That's not the experience I want for you. Please reply and let me know what went "
                                     + "wrong so I can fix it personally. -{{sender}}, Manager",
-                            "So sorry today didn't go as it should have 💛 I'd love to hear what happened, just "
+                            "So sorry today didn't go as it should have. I'd love to hear what happened, just "
                                     + "reply here. -{{sender}}, Manager",
-                            "I hate hearing that 💛 Let me make it right — reply and tell me what happened today. "
+                            "I hate hearing that. Let me make it right, reply and tell me what happened today. "
                                     + "-{{sender}}, Manager"
                     ),
                     List.of("sender")
@@ -378,7 +378,7 @@ public final class SmsMessageTemplateCatalog {
             Map.entry("lead_follow_up_nudge", new TemplateDefault(
                     "lead_follow_up_nudge", "lead_follow_up", SmsMessageClass.TRANSACTIONAL,
                     "Lead follow-up",
-                    List.of("{{greeting}} It's {{sender}} from {{businessName}} 💛 Do you need help with more openings or "
+                    List.of("{{greeting}} It's {{sender}} from {{businessName}}. Do you need help with more openings or "
                             + "is there anything specific you are looking for?"),
                     List.of("greeting", "sender", "businessName")
             )),
@@ -389,7 +389,7 @@ public final class SmsMessageTemplateCatalog {
             Map.entry("lead_follow_up_final_nudge", new TemplateDefault(
                     "lead_follow_up_final_nudge", "lead_follow_up", SmsMessageClass.TRANSACTIONAL,
                     "Lead follow-up (final)",
-                    List.of("{{greeting}} It's {{sender}} from {{businessName}} again 💛 Just checking in one last time — "
+                    List.of("{{greeting}} It's {{sender}} from {{businessName}} again. Just checking in one last time, "
                             + "still want help finding a spot? Happy to help whenever works for you."),
                     List.of("greeting", "sender", "businessName")
             )),
@@ -405,7 +405,7 @@ public final class SmsMessageTemplateCatalog {
             Map.entry("touchup_reminder_nudge", new TemplateDefault(
                     "touchup_reminder_nudge", "touchup_reminder", SmsMessageClass.TRANSACTIONAL,
                     "Touch-up reminder",
-                    List.of("{{greeting}} It's {{sender}} from Anna Kara's Beauty Studio 💛 Anna wanted me to let you know "
+                    List.of("{{greeting}} It's {{sender}} from Anna Kara's Beauty Studio. Anna wanted me to let you know "
                             + "you're due for your touch-up. It's optional, but she very strongly recommends it, because "
                             + "it's where your result really sets and lasts longer. Want me to grab you a spot this week or next?"),
                     List.of("greeting", "sender")
@@ -427,7 +427,7 @@ public final class SmsMessageTemplateCatalog {
             Map.entry("color_booster_reminder_nudge", new TemplateDefault(
                     "color_booster_reminder_nudge", "color_booster_reminder", SmsMessageClass.TRANSACTIONAL,
                     "Color booster reminder",
-                    List.of("{{greeting}} {{sender}} here 💛 Anna asked me to check in — your color's due for its next boost. "
+                    List.of("{{greeting}} {{sender}} here. Anna asked me to check in, your color's due for its next boost. "
                             + "Reply YES and I'll get you booked!"),
                     List.of("greeting", "sender")
             )),
@@ -438,15 +438,15 @@ public final class SmsMessageTemplateCatalog {
                     "same_day_rebooking_nudge", "same_day_rebooking_discount", SmsMessageClass.MARKETING,
                     "Same-day nudge (consented)",
                     List.of(
-                            "Hope you're loving your nails 💛 Since you're already here today, {{spotClause}}? "
+                            "Hope you're loving your nails. Since you're already here today, {{spotClause}}? "
                                     + "I'll knock {{discountAmount}} off if you book before midnight: {{link}}",
-                            "Hope you're loving your nails 💛 While you're already here today, {{spotClause}}? "
+                            "Hope you're loving your nails. While you're already here today, {{spotClause}}? "
                                     + "Book before midnight and I'll take {{discountAmount}} off: {{link}}",
-                            "Loving the new set? 💛 Since you're already here, {{spotClause}}? Grab "
+                            "Loving the new set? Since you're already here, {{spotClause}}? Grab "
                                     + "{{discountAmount}} off if you lock it in before midnight: {{link}}",
-                            "Hope everything looks great! 💛 You're already here today, so {{spotClause}}? "
+                            "Hope everything looks great! You're already here today, so {{spotClause}}? "
                                     + "{{discountAmount}} off if you book before midnight: {{link}}",
-                            "Hope you're obsessed with your nails 💛 Quick thought — {{spotClause}}? Today only, "
+                            "Hope you're obsessed with your nails. Quick thought: {{spotClause}}? Today only, "
                                     + "{{discountAmount}} off before midnight: {{link}}"
                     ),
                     List.of("spotClause", "discountAmount", "link")
@@ -458,9 +458,9 @@ public final class SmsMessageTemplateCatalog {
                     "same_day_rebooking_nudge_next_day", "same_day_rebooking_discount", SmsMessageClass.MARKETING,
                     "Next-morning nudge after a late visit (consented)",
                     List.of(
-                            "Hope you're still loving yesterday's nails 💛 While it's fresh, {{spotClause}}? "
+                            "Hope you're still loving yesterday's nails. While it's fresh, {{spotClause}}? "
                                     + "I'll knock {{discountAmount}} off if you book before midnight tonight: {{link}}",
-                            "Hope you're still loving yesterday's nails 💛 Before the week gets busy, {{spotClause}}? "
+                            "Hope you're still loving yesterday's nails. Before the week gets busy, {{spotClause}}? "
                                     + "Book before midnight tonight and I'll take {{discountAmount}} off: {{link}}"
                     ),
                     List.of("spotClause", "discountAmount", "link")
@@ -471,14 +471,14 @@ public final class SmsMessageTemplateCatalog {
                     "same_day_rebooking_reminder", "same_day_rebooking_discount", SmsMessageClass.TRANSACTIONAL,
                     "Same-day nudge (no consent on file)",
                     List.of(
-                            "{{urgencyClause}} 💛 Might be worth grabbing your next one today instead of the usual "
+                            "{{urgencyClause}}. Might be worth grabbing your next one today instead of the usual "
                                     + "3-4 week wait: {{link}}",
-                            "{{urgencyClause}} 💛 Worth locking in your next spot today instead of waiting the "
+                            "{{urgencyClause}}. Worth locking in your next spot today instead of waiting the "
                                     + "usual 3-4 weeks: {{link}}",
-                            "{{urgencyClause}} 💛 Might be smart to grab your next appointment now rather than "
+                            "{{urgencyClause}}. Might be smart to grab your next appointment now rather than "
                                     + "wait 3-4 weeks like usual: {{link}}",
-                            "{{urgencyClause}} 💛 If you book today you can skip the usual 3-4 week wait: {{link}}",
-                            "{{urgencyClause}} 💛 Today's a good day to grab your next spot instead of waiting "
+                            "{{urgencyClause}}. If you book today you can skip the usual 3-4 week wait: {{link}}",
+                            "{{urgencyClause}}. Today's a good day to grab your next spot instead of waiting "
                                     + "the usual few weeks: {{link}}"
                     ),
                     List.of("urgencyClause", "link")
@@ -489,7 +489,7 @@ public final class SmsMessageTemplateCatalog {
             Map.entry("lapsed_customer_winback_nudge", new TemplateDefault(
                     "lapsed_customer_winback_nudge", "lapsed_customer_winback", SmsMessageClass.MARKETING,
                     "Lapsed win-back (consented)",
-                    List.of("{{greeting}} It's {{sender}} from {{businessName}} 💛 {{offerClause}}: {{link}} -{{sender}}"),
+                    List.of("{{greeting}} It's {{sender}} from {{businessName}}. {{offerClause}}: {{link}} -{{sender}}"),
                     List.of("greeting", "sender", "offerClause", "link", "businessName")
             )),
             // offerClause here: "It's been 3+ weeks since your last visit. Spots are filling up
@@ -497,7 +497,7 @@ public final class SmsMessageTemplateCatalog {
             Map.entry("lapsed_customer_winback_reminder", new TemplateDefault(
                     "lapsed_customer_winback_reminder", "lapsed_customer_winback", SmsMessageClass.TRANSACTIONAL,
                     "Lapsed win-back (no consent on file)",
-                    List.of("{{greeting}} It's {{sender}} from {{businessName}} 💛 {{offerClause}}? {{link}} -{{sender}}"),
+                    List.of("{{greeting}} It's {{sender}} from {{businessName}}. {{offerClause}}? {{link}} -{{sender}}"),
                     List.of("greeting", "sender", "offerClause", "link", "businessName")
             )),
             // visitClause is pre-computed: "It's been a while since your last visit" or "...with
@@ -505,21 +505,21 @@ public final class SmsMessageTemplateCatalog {
             Map.entry("repeat_customer_winback_nudge_default", new TemplateDefault(
                     "repeat_customer_winback_nudge_default", "repeat_customer_winback", SmsMessageClass.MARKETING,
                     "Repeat win-back, same technician (consented)",
-                    List.of("{{greeting}} It's {{sender}} from {{businessName}} 💛 {{visitClause}}. Grabbed you "
+                    List.of("{{greeting}} It's {{sender}} from {{businessName}}. {{visitClause}}. Grabbed you "
                             + "{{discountAmount}} off if you book today: {{link}} -{{sender}}"),
                     List.of("greeting", "sender", "visitClause", "discountAmount", "link", "businessName")
             )),
             Map.entry("repeat_customer_winback_reminder_default", new TemplateDefault(
                     "repeat_customer_winback_reminder_default", "repeat_customer_winback", SmsMessageClass.TRANSACTIONAL,
                     "Repeat win-back, same technician (no consent on file)",
-                    List.of("{{greeting}} It's {{sender}} from {{businessName}} 💛 {{visitClause}}. Book your next mani "
+                    List.of("{{greeting}} It's {{sender}} from {{businessName}}. {{visitClause}}. Book your next mani "
                             + "here: {{link}} -{{sender}}"),
                     List.of("greeting", "sender", "visitClause", "link", "businessName")
             )),
             Map.entry("repeat_customer_winback_nudge_previous_provider", new TemplateDefault(
                     "repeat_customer_winback_nudge_previous_provider", "repeat_customer_winback", SmsMessageClass.MARKETING,
                     "Repeat win-back, technician changed (consented)",
-                    List.of("{{greeting}} It's {{sender}} from {{businessName}} 💛 It's been a while since we've seen "
+                    List.of("{{greeting}} It's {{sender}} from {{businessName}}. It's been a while since we've seen "
                             + "you, want me to check if {{previousProvider}} has an opening for you? Grabbed "
                             + "you {{discountAmount}} off if you book today: {{link}} -{{sender}}"),
                     List.of("greeting", "sender", "previousProvider", "discountAmount", "link", "businessName")
@@ -527,7 +527,7 @@ public final class SmsMessageTemplateCatalog {
             Map.entry("repeat_customer_winback_reminder_previous_provider", new TemplateDefault(
                     "repeat_customer_winback_reminder_previous_provider", "repeat_customer_winback", SmsMessageClass.TRANSACTIONAL,
                     "Repeat win-back, technician changed (no consent on file)",
-                    List.of("{{greeting}} It's {{sender}} from {{businessName}} 💛 It's been a while since we've seen "
+                    List.of("{{greeting}} It's {{sender}} from {{businessName}}. It's been a while since we've seen "
                             + "you, want me to check if {{previousProvider}} has an opening for you? Book "
                             + "here: {{link}} -{{sender}}"),
                     List.of("greeting", "sender", "previousProvider", "link", "businessName")
