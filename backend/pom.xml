@@ -117,6 +117,12 @@
 			<version>${commons-csv.version}</version>
 		</dependency>
 
+		<!-- SMTP/IMAP and MIME building for the Messages email channel. -->
+		<dependency>
+			<groupId>org.eclipse.angus</groupId>
+			<artifactId>angus-mail</artifactId>
+		</dependency>
+
 		<dependency>
 			<groupId>org.postgresql</groupId>
 			<artifactId>postgresql</artifactId>
@@ -162,6 +168,13 @@
 			<groupId>org.apache.tika</groupId>
 			<artifactId>tika-parsers-standard-package</artifactId>
 			<version>3.3.3</version>
+		</dependency>
+		<!-- Fake SMTP and IMAP server for the email tests. -->
+		<dependency>
+			<groupId>com.icegreen</groupId>
+			<artifactId>greenmail</artifactId>
+			<version>2.1.3</version>
+			<scope>test</scope>
 		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

@@ -69,6 +69,29 @@ public class InternalNotificationController {
         this.businesses = businesses;
     }
 
+    private com.salonreview.email.EmailService emails;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setEmails(com.salonreview.email.EmailService emails) {
+        this.emails = emails;
+    }
+
+    public record EmailSelfTestRequest(Long businessId, String to) {}
+
+    /** Operator check from the server itself: one fixed test email through the normal send path and all its guards. */
+    @PostMapping("/email/self-test")
+    public ResponseEntity<com.salonreview.email.EmailService.SendResult> emailSelfTest(
+            @RequestHeader(value = "X-Internal-Api-Key", required = false) String key,
+            @RequestBody EmailSelfTestRequest body) {
+        if (!keyMatches(key)) {
+            return ResponseEntity.status(401).build();
+        }
+        String to = com.salonreview.email.EmailAddresses.normalize(body.to());
+        return ResponseEntity.ok(emails.send(body.businessId(), "email:" + to, new com.salonreview.email.EmailService.SendRequest(
+                to, "TEST Messages email", "This is a test of email sending from the Messages page. Reply to it to check "
+                        + "that replies arrive in the same conversation."), null));
+    }
+
     @PostMapping("/notifications/four-hand-request")
     public ResponseEntity<Map<String, Object>> notifyFourHand(
             @RequestHeader(value = "X-Internal-Api-Key", required = false) String key,

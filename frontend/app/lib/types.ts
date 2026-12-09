@@ -722,7 +722,27 @@ export interface SmsMessageDto {
 
 // One conversation (grouped by phone number) in the manager-facing /admin/messages inbox — see
 // openspec/changes/lead-followup-and-manager-inbox design.md D8.
+export interface EmailMessageDto { id: number; direction: 'INBOUND' | 'OUTBOUND'; from: string; to: string; subject: string; body: string; status: 'SENDING' | 'SENT' | 'FAILED' | 'RECEIVED'; error: string | null; createdAt: string }
+export interface EmailComposer { enabled: boolean; from: string | null; fromName: string | null; to: string | null; signature: string | null; subject: string; blockedReason: string | null; sentToday: number; dailyLimit: number }
+export interface EmailThread { composer: EmailComposer; messages: EmailMessageDto[] }
+export interface EmailSendResult { sent: boolean; error: string | null; id: number | null }
+export type EmailProvider = 'GMAIL' | 'SMTP';
+export interface EmailSettings {
+  provider: EmailProvider; fromAddress: string | null; fromName: string | null; signature: string | null;
+  serviceAccountEmail: string | null; serviceAccountClientId: string | null; passwordSaved: boolean;
+  smtpHost: string | null; smtpPort: number | null; imapHost: string | null; imapPort: number | null;
+  sendingEnabled: boolean; dailyLimit: number; lastCheckedAt: string | null; sendError: string | null;
+  receiveError: string | null; lastPolledAt: string | null;
+}
+export interface EmailSettingsUpdate {
+  provider?: EmailProvider; fromAddress?: string; fromName?: string; signature?: string; serviceAccountJson?: string;
+  password?: string; smtpHost?: string; smtpPort?: number; imapHost?: string; imapPort?: number;
+  sendingEnabled?: boolean; dailyLimit?: number;
+}
+export interface EmailTestResult { result: { sendOk: boolean; sendMessage: string; receiveOk: boolean; receiveMessage: string }; settings: EmailSettings }
+
 export interface SmsConversationDto {
+  lastMessageChannel?: 'SMS' | 'EMAIL';
   phoneNumber: string;
   lastMessageAt: string;
   lastMessageBody: string;
@@ -2827,7 +2847,7 @@ export interface LeadOrigin {
   browser: string | null; ip: string | null; location: string | null; service: string | null;
 }
 export interface LeadEvent { id: number; type: string; text: string | null; createdBy: string | null; createdAt: string }
-export interface LeadDetail { lead: Lead; touches: LeadTouch[]; events: LeadEvent[]; origins: LeadOrigin[]; appointments: LeadAppointment[]; spend: LeadSpend; emails: LeadEmail[]; sms: LeadSms[]; squareNote: string | null; payments: LeadPayment[]; forms: LeadForm[]; place: LeadPlace | null; badges: LeadBadges | null; reminders: LeadReminder[]; journey: LeadJourney | null; firstTouch?: Record<string, string> | null; nameInfo?: LeadNameInfo | null; outlook?: LeadOutlook | null }
+export interface LeadDetail { lead: Lead; touches: LeadTouch[]; events: LeadEvent[]; origins: LeadOrigin[]; appointments: LeadAppointment[]; spend: LeadSpend; emails: LeadEmail[]; sms: LeadSms[]; squareNote: string | null; payments: LeadPayment[]; forms: LeadForm[]; place: LeadPlace | null; badges: LeadBadges | null; reminders: LeadReminder[]; journey: LeadJourney | null; firstTouch?: Record<string, string> | null; nameInfo?: LeadNameInfo | null; outlook?: LeadOutlook | null; directEmails?: LeadDirectEmail[] }
 export interface LeadNameInfo { name: string | null; alternates: string[]; canRename: boolean }
 export interface LeadReminder { id: number; dueAt: string; note: string | null; origin: string; createdBy: string | null; fired: boolean }
 export interface LeadPlace { countryCode: string; country: string | null; city: string | null; region: string | null; flag: string; scope: 'LOCAL' | 'OUT_OF_STATE' | 'INTERNATIONAL' | null }
@@ -2842,6 +2862,7 @@ export interface LeadOutlook {
   upcoming: { services: string | null; startAt: string; technician: string | null; price: number | null }[];
 }
 export interface LeadSpend { total: number; tips: number; visits: number; firstVisit: string | null; lastVisit: string | null; nextAppointment: string | null }
+export interface LeadDirectEmail { id: number; direction: 'IN' | 'OUT'; from: string; to: string; subject: string; body: string; status: string; at: string; threadKey: string }
 export interface LeadEmail { id: number; kind: string; sentAt: string; openedAt: string | null; clickedAt: string | null; hasContent: boolean }
 
 export type FunnelState = 'ACTIVE' | 'PAUSED' | 'STOPPED' | 'FINISHED' | 'NOT_APPLIED';

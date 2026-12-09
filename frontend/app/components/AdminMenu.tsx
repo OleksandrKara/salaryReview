@@ -89,6 +89,7 @@ function linksFor(role: Role, leadsAccess = false): NavSections {
             { href: '/owner/settings/seo', key: 'navSeoSettings' },
             { href: '/owner/settings/signnow', key: 'navSignNowSettings' },
             { href: '/owner/settings/stripe', key: 'navStripeSettings' },
+            { href: '/owner/settings/email', key: 'navEmailSettings' },
             { href: '/owner/settings/tracking', key: 'navTrackingSettings' },
             {
               href: '/owner/settings/automations',

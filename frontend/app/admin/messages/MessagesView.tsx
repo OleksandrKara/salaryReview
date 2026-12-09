@@ -4,7 +4,7 @@ import IntakeSmsChip from '../../lib/IntakeSmsChip';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { api } from '../../lib/api';
-import type { EmailFollowUpDto, Language, MarketingContact, SmsConversationDto, SmsConversationSearchHitDto, SmsFailedMessage, SmsMessageDto } from '../../lib/types';
+import type { EmailFollowUpDto, EmailMessageDto, EmailThread, Language, MarketingContact, SmsConversationDto, SmsConversationSearchHitDto, SmsFailedMessage, SmsMessageDto } from '../../lib/types';
 import { Spinner } from '../../components/Spinner';
 import ContactInfoPanel from './ContactInfoPanel';
 import SmsConsentIcon from './SmsConsentIcon';
@@ -24,6 +24,9 @@ import { dispatchSmsUnreadCountChanged } from '../../lib/smsUnreadEvent';
 import ConfirmSendDialog from './ConfirmSendDialog';
 import { channelFor } from './confirmSend';
 import { hasNewInbound, newestInboundId } from './threadRead';
+import EmailBubble, { EnvelopeIcon } from './EmailBubble';
+import EmailComposer, { type EmailDraft } from './EmailComposer';
+import { emailOfKey, isEmailKey } from '../../lib/conversationKey';
 import { hasBoldMarkers, isOverSmsLimit, parseBold, SEND_UNKNOWN_MESSAGE, sendFailureMessage, smsLengthWarning, stripBoldMarkers } from './smsText';
 
 // A compact, generally-useful set for the composer's "insert emoji" button — not exhaustive (no
@@ -36,11 +39,13 @@ const COMPOSER_EMOJIS = [
 
 /** Our texting numbers only reach the US and Canada (+1): anything else is refused by Twilio, so the composer warns up front. */
 function isOutsideNorthAmerica(phone: string): boolean {
+  if (isEmailKey(phone)) return false;
   const digits = phone.replace(/\D/g, '');
   return !(digits.length === 10 || (digits.length === 11 && digits.startsWith('1')));
 }
 
 function formatPhone(phone: string): string {
+  if (isEmailKey(phone)) return emailOfKey(phone);
   const digits = phone.replace(/\D/g, '');
   if (digits.length === 11 && digits.startsWith('1')) {
     return `(${digits.slice(1, 4)}) ${digits.slice(4, 7)}-${digits.slice(7)}`;
@@ -129,6 +134,7 @@ function highlightMatch(text: string, query: string): ReactNode {
 // always nested under whichever message triggered it.
 type ThreadItem =
   | { kind: 'message'; key: string; effectiveAt: string; message: SmsMessageDto }
+  | { kind: 'email'; key: string; effectiveAt: string; email: EmailMessageDto }
   | { kind: 'emailFollowUp'; key: string; effectiveAt: string; parentMessageId: number; followUp: EmailFollowUpDto };
 
 export default function MessagesView({
@@ -196,6 +202,15 @@ export default function MessagesView({
   useEffect(() => { loadingMoreRef.current = loadingMore; }, [loadingMore]);
   const [selectedPhone, setSelectedPhone] = useState<string | null>(initialSelectedPhone ?? null);
   const [thread, setThread] = useState<SmsMessageDto[]>([]);
+  // The email half of the open conversation, tagged with its key so a slow answer never shows under another client.
+  const [emailData, setEmailData] = useState<(EmailThread & { key: string }) | null>(null);
+  const emails = emailData && emailData.key === selectedPhone ? emailData : null;
+  const [channelChoice, setChannelChoice] = useState<'text' | 'email' | null>(null);
+  const [emailDraft, setEmailDraft] = useState<EmailDraft>({ to: '', subject: '', body: '' });
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [emailConfirmOpen, setEmailConfirmOpen] = useState(false);
+  const [emailSending, setEmailSending] = useState(false);
+  const shownEmailIdRef = useRef(0);
   // Newest client text this screen has shown for the open thread (see threadRead.ts).
   const shownInboundIdRef = useRef(0);
   const [threadLoading, setThreadLoading] = useState(false);
@@ -219,9 +234,12 @@ export default function MessagesView({
         });
       }
     }
+    for (const e of emails?.messages ?? []) {
+      items.push({ kind: 'email', key: `em-${e.id}`, effectiveAt: e.createdAt, email: e });
+    }
     items.sort((a, b) => new Date(a.effectiveAt).getTime() - new Date(b.effectiveAt).getTime());
     return items;
-  }, [thread]);
+  }, [thread, emails]);
   // undefined = still loading, null = resolved but no marketing.contacts profile for this number.
   const [contact, setContact] = useState<MarketingContact | null | undefined>(undefined);
   // Mobile only — desktop always shows the panel inline (see the sm:flex override below). Reset
@@ -406,6 +424,12 @@ export default function MessagesView({
       setAttachedFiles([]);
       setDraft('');
       setDraftError(null);
+      setChannelChoice(null);
+      setEmailDraft({ to: '', subject: '', body: '' });
+      setEmailError(null);
+      setEmailConfirmOpen(false);
+      shownEmailIdRef.current = 0;
+      loadEmails(selectedPhone);
       // A freshly opened thread should land at the newest message, regardless of where the reader
       // happened to leave the scroll position of whichever thread they had open before.
       isNearBottomRef.current = true;
@@ -438,7 +462,43 @@ export default function MessagesView({
     if (isNearBottomRef.current) {
       bottomRef.current?.scrollIntoView({ block: 'end' });
     }
-  }, [thread]);
+  }, [thread, emailData]);
+
+  // Fetches the emails of a conversation and pre-fills the To and Subject the manager has not typed yet. A new
+  // incoming email is marked read, the same as a text that arrives while the thread is open.
+  function loadEmails(key: string) {
+    api.getEmailThread(key).then((data) => {
+      if (selectedPhoneRef.current !== key) return;
+      setEmailData({ ...data, key });
+      setEmailDraft((d) => ({ ...d, to: d.to || data.composer.to || '', subject: d.subject || data.composer.subject }));
+      const newest = Math.max(0, ...data.messages.filter((m) => m.direction === 'INBOUND').map((m) => m.id));
+      if (shownEmailIdRef.current > 0 && newest > shownEmailIdRef.current) api.markSmsThreadRead(key).catch(() => {});
+      shownEmailIdRef.current = Math.max(newest, 1);
+    }).catch(() => {});
+  }
+
+  async function sendEmailNow() {
+    if (!selectedPhone || emailSending) return;
+    const key = selectedPhone;
+    setEmailSending(true);
+    setEmailError(null);
+    try {
+      const result = await api.sendEmail(key, emailDraft);
+      if (result.sent) {
+        setEmailDraft((d) => ({ ...d, subject: '', body: '' }));
+        isNearBottomRef.current = true;
+      } else {
+        setEmailError(`The email was not sent: ${result.error ?? 'unknown error'}`);
+      }
+    } catch (err) {
+      setEmailError(err instanceof Error ? err.message : 'The email may not have been sent. Check the conversation before trying again.');
+    } finally {
+      setEmailSending(false);
+      setEmailConfirmOpen(false);
+      loadEmails(key);
+      api.getSmsConversationSummary(key).then((fresh) => { if (fresh) upsertConversation(fresh); }).catch(() => {});
+    }
+  }
 
   // Threshold, not an exact ==0 check — scroll position rarely lands on the precise pixel, and a
   // reader who's basically at the bottom (say, mid-inertial-scroll on mobile) should still count
@@ -714,6 +774,7 @@ export default function MessagesView({
         }
         refreshUnreadBadge();
         if (phoneNumber && phoneNumber === selectedPhoneRef.current) {
+          loadEmails(phoneNumber);
           api.getSmsThread(phoneNumber).then((fresh) => {
             // Read on arrival only when the refresh brings a client text this screen has not shown. A refresh
             // caused by someone marking the thread unread (a manager in another tab, or this one) must not
@@ -899,6 +960,13 @@ export default function MessagesView({
   // flashes the phone number before the name arrives.
   const selectedConversation = conversations.find((c) => c.phoneNumber === selectedPhone);
 
+  // Email is offered when the business has it switched on and this client has an address. An email-only client has
+  // no other channel; otherwise the composer opens on the channel of the last message.
+  const emailOnly = selectedPhone != null && isEmailKey(selectedPhone);
+  const canEmail = emails != null && emails.composer.enabled && emails.composer.to != null;
+  const lastWasEmail = threadItems.length > 0 && threadItems[threadItems.length - 1].kind === 'email';
+  const channel: 'text' | 'email' = emailOnly ? 'email' : canEmail ? channelChoice ?? (lastWasEmail ? 'email' : 'text') : 'text';
+
   const trimmedQuery = query.trim();
   const lowerQuery = trimmedQuery.toLowerCase();
   const queryDigits = trimmedQuery.replace(/\D/g, '');
@@ -977,7 +1045,7 @@ export default function MessagesView({
                 autoComplete="off"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search name, phone, or message…"
+                placeholder="Search name, phone, email, or message…"
                 aria-label="Search conversations"
                 className="w-full rounded-full border border-zinc-200 bg-zinc-50 py-2.5 pl-9 pr-9 text-base text-zinc-900 placeholder:text-zinc-400 focus:border-sky-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-100 sm:py-2 sm:text-sm"
               />
@@ -1114,7 +1182,7 @@ export default function MessagesView({
                   </span>
                   <span className="flex shrink-0 items-center gap-1.5">
                     <span data-testid="conversation-row-time" className="text-xs tabular-nums text-zinc-400">{formatListTime(c.lastMessageAt)}</span>
-                    {canOpenLead && (
+                    {canOpenLead && !isEmailKey(c.phoneNumber) && (
                       <a
                         href={`/admin/leads/open?phone=${encodeURIComponent(c.phoneNumber)}`}
                         data-testid="conversation-row-lead-link"
@@ -1166,6 +1234,12 @@ export default function MessagesView({
                     data-is-snippet={showSnippet}
                     className={`min-w-0 truncate text-sm ${c.unreadCount > 0 ? 'font-medium text-zinc-900' : 'text-zinc-500'}`}
                   >
+                    {c.lastMessageChannel === 'EMAIL' && !showSnippet && (
+                      <span data-testid="conversation-row-email-icon" title="Last message is an email">
+                        <EnvelopeIcon className="mr-1 inline-block align-[-1px]" />
+                        <span className="sr-only">Email: </span>
+                      </span>
+                    )}
                     {showSnippet && searchHit ? (
                       <>
                         {searchHit.direction === 'OUTBOUND' ? 'You: ' : ''}
@@ -1268,7 +1342,7 @@ export default function MessagesView({
               {/* Visible on both mobile and desktop — unlike the info-panel toggle below (which
                   only matters on mobile, since desktop always shows that panel inline), unread/
                   copy/block have no other entry point on desktop. */}
-              {canOpenLead && <a
+              {canOpenLead && !emailOnly && <a
                 href={`/admin/leads/open?phone=${encodeURIComponent(selectedPhone)}`}
                 data-testid="thread-header-lead-link"
                 aria-label="Open lead card"
@@ -1335,6 +1409,20 @@ export default function MessagesView({
                           )}
                           <div className="flex min-w-0 flex-col items-end">
                             <EmailFollowUpCard followUp={item.followUp} />
+                          </div>
+                        </div>
+                      );
+                    }
+                    if (item.kind === 'email') {
+                      return (
+                        <div key={item.key} data-testid="thread-message" data-email-id={item.email.id}>
+                          {showDateSeparator && (
+                            <div data-testid="thread-date-separator" className="my-2 text-center text-xs font-medium text-zinc-400">
+                              {formatDateSeparator(item.effectiveAt)}
+                            </div>
+                          )}
+                          <div className={`flex min-w-0 flex-col ${item.email.direction === 'OUTBOUND' ? 'items-end' : 'items-start'}`}>
+                            <EmailBubble email={item.email} />
                           </div>
                         </div>
                       );
@@ -1445,7 +1533,7 @@ export default function MessagesView({
                 data-testid="thread-composer-blocked-banner"
                 className="flex items-center justify-between gap-3 border-t border-zinc-200 bg-red-50 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-sm text-red-700"
               >
-                <span>This number is blocked — messages won&rsquo;t send.</span>
+                <span>{emailOnly ? 'This address is blocked — email won’t send.' : 'This number is blocked — messages won’t send.'}</span>
                 <button
                   type="button"
                   data-testid="thread-composer-unblock-button"
@@ -1457,6 +1545,27 @@ export default function MessagesView({
               </div>
             ) : (
               <div className="border-t border-zinc-200 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+                {canEmail && !emailOnly && (
+                  <div role="radiogroup" aria-label="Reply by" className="mx-3 mt-2 inline-grid grid-cols-2 gap-1 rounded-full bg-zinc-100 p-1">
+                    {(['text', 'email'] as const).map((c) => (
+                      <button key={c} type="button" role="radio" aria-checked={channel === c} data-testid={`composer-channel-${c}`}
+                        onClick={() => setChannelChoice(c)}
+                        className={`min-h-9 rounded-full px-4 text-sm font-medium sm:min-h-7 ${channel === c ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500 hover:text-zinc-800'}`}>
+                        {c === 'text' ? 'Text' : 'Email'}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {channel === 'email' ? (
+                  canEmail ? (
+                    <EmailComposer composer={emails.composer} draft={emailDraft} sending={emailSending} error={emailError}
+                      onChange={setEmailDraft} onSend={() => setEmailConfirmOpen(true)} />
+                  ) : (
+                    <p data-testid="email-composer-off" className="p-3 text-sm text-zinc-500">
+                      {emails == null ? 'Loading…' : 'Email sending is turned off for this business.'}
+                    </p>
+                  )
+                ) : (<>
                 {attachedFiles.length > 0 && (
                   <div data-testid="thread-composer-attachments" className="flex gap-2 overflow-x-auto px-3 pt-3">
                     {attachedFiles.map((file, i) => (
@@ -1662,6 +1771,7 @@ export default function MessagesView({
                     <span className="hidden text-sm font-medium sm:inline">Send</span>
                   </button>
                 </form>
+                </>)}
               </div>
             )}
           </>
@@ -1682,6 +1792,25 @@ export default function MessagesView({
         />
       )}
 
+      {emailConfirmOpen && selectedPhone && emails && (
+        <ConfirmSendDialog
+          language={language}
+          recipientName={displayName(selectedConversation?.givenName, selectedConversation?.familyName)}
+          phone={selectedPhone}
+          channel="Email"
+          email={{
+            from: emails.composer.fromName ? `${emails.composer.fromName} <${emails.composer.from}>` : emails.composer.from ?? '',
+            to: emailDraft.to.trim(),
+            subject: emailDraft.subject.trim(),
+          }}
+          body={emails.composer.signature ? `${emailDraft.body.trim()}\n\n--\n${emails.composer.signature}` : emailDraft.body.trim()}
+          photoCount={0}
+          sending={emailSending}
+          onConfirm={() => { void sendEmailNow(); }}
+          onCancel={() => setEmailConfirmOpen(false)}
+        />
+      )}
+
       {/* Contact info — mobile: full-screen overlay toggled by the "i" button above; desktop:
           always-visible third column (sm:flex wins over the mobile-only hidden/flex toggle). */}
       {selectedPhone ? (
@@ -1690,7 +1819,7 @@ export default function MessagesView({
           className={`${showContactPanel ? 'flex' : 'hidden'} fixed inset-0 z-20 flex-col bg-white lg:static lg:z-auto lg:flex lg:w-72 lg:shrink-0 2xl:w-96 lg:border-l lg:border-zinc-200`}
         >
           <ContactInfoPanel
-            canOpenLead={canOpenLead}
+            canOpenLead={canOpenLead && !emailOnly}
             phoneNumber={selectedPhone}
             contact={contact}
             squareProfileUrl={selectedConversation?.squareProfileUrl ?? null}
