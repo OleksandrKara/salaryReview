@@ -2,12 +2,13 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { emailOfKey, isEmailKey } from '../../lib/conversationKey';
 
 type ConversationMenuVariant = 'row' | 'header';
 
 // Rough menu height (3 items + vertical padding) — only used for the upward-flip decision below;
 // being a few pixels off either way doesn't matter since nothing else depends on it.
-const ESTIMATED_MENU_HEIGHT = 152;
+const ESTIMATED_MENU_HEIGHT = 232;
 const MENU_WIDTH = 208;
 
 interface MenuPosition {
@@ -41,13 +42,19 @@ export default function ConversationMenu({
   onMarkUnread,
   onToggleBlock,
   variant,
+  onOpenInfo,
+  leadHref,
 }: {
   phoneNumber: string;
   blocked: boolean;
   onMarkUnread: () => void;
   onToggleBlock: () => void;
   variant: ConversationMenuVariant;
+  /** Row actions that have no room for their own buttons on a phone. */
+  onOpenInfo?: () => void;
+  leadHref?: string;
 }) {
+  const email = isEmailKey(phoneNumber);
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<MenuPosition | null>(null);
   const [copied, setCopied] = useState(false);
@@ -98,7 +105,7 @@ export default function ConversationMenu({
 
   async function copyNumber() {
     try {
-      await navigator.clipboard.writeText(phoneNumber);
+      await navigator.clipboard.writeText(email ? emailOfKey(phoneNumber) : phoneNumber);
       setCopied(true);
       setTimeout(() => {
         setCopied(false);
@@ -110,7 +117,7 @@ export default function ConversationMenu({
     }
   }
 
-  const buttonSizeClass = variant === 'header' ? 'h-11 w-11' : 'h-6 w-6';
+  const buttonSizeClass = variant === 'header' ? 'h-11 w-11' : '-my-2 h-10 w-10 sm:my-0 sm:h-6 sm:w-6';
   const iconSize = variant === 'header' ? 20 : 15;
 
   return (
@@ -147,6 +154,18 @@ export default function ConversationMenu({
           style={{ position: 'fixed', left: position.left, top: position.top, bottom: position.bottom, width: MENU_WIDTH }}
           className="z-50 overflow-hidden rounded-lg border border-zinc-200 bg-white py-1 shadow-lg"
         >
+          {leadHref && (
+            <a role="menuitem" href={leadHref} data-testid="conversation-menu-lead"
+              className="flex w-full items-center px-3 py-2.5 text-sm !text-zinc-700 hover:bg-zinc-50 lg:hidden">
+              Open lead card
+            </a>
+          )}
+          {onOpenInfo && (
+            <button type="button" role="menuitem" data-testid="conversation-menu-info" onClick={() => choose(onOpenInfo)}
+              className="flex w-full items-center px-3 py-2.5 text-left text-sm text-zinc-700 hover:bg-zinc-50 lg:hidden">
+              Contact info
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"
@@ -171,7 +190,7 @@ export default function ConversationMenu({
               <rect width="14" height="14" x="8" y="8" rx="2" />
               <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
             </svg>
-            {copied ? 'Copied ✓' : 'Copy number'}
+            {copied ? 'Copied ✓' : email ? 'Copy address' : 'Copy number'}
           </button>
           <button
             type="button"
@@ -184,7 +203,7 @@ export default function ConversationMenu({
               <circle cx="12" cy="12" r="10" />
               <path d="m4.9 4.9 14.2 14.2" />
             </svg>
-            {blocked ? 'Unblock number' : 'Block number'}
+            {blocked ? (email ? 'Unblock address' : 'Unblock number') : email ? 'Block address' : 'Block number'}
           </button>
         </div>,
         document.body,

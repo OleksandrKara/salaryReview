@@ -35,6 +35,17 @@ public class PreVisitNurtureContent {
     private final ObjectMapper mapper = new ObjectMapper();
     private final Map<Long, Optional<JsonNode>> cache = new ConcurrentHashMap<>();
 
+    /** First names of the artists with a profile, the default one first. */
+    public java.util.List<String> artistNames(Long businessId) {
+        return load(businessId).map(n -> {
+            java.util.List<String> names = new java.util.ArrayList<>();
+            n.path("artists").fieldNames().forEachRemaining(names::add);
+            String main = n.path("defaultArtistName").asText("");
+            if (names.remove(main)) names.add(0, main);
+            return names;
+        }).orElse(java.util.List.of());
+    }
+
     public Optional<Studio> studio(Long businessId) {
         return load(businessId).map(n -> new Studio(
                 n.path("studioName").asText(""), n.path("studioAddress").asText(""), n.path("textNumber").asText("")));

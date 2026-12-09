@@ -25,7 +25,8 @@ import ConfirmSendDialog from './ConfirmSendDialog';
 import { channelFor } from './confirmSend';
 import { hasNewInbound, newestInboundId } from './threadRead';
 import EmailBubble, { EnvelopeIcon } from './EmailBubble';
-import EmailComposer, { type EmailDraft } from './EmailComposer';
+import EmailComposer, { EMPTY_EMAIL_DRAFT, type EmailDraft } from './EmailComposer';
+import EmailTemplatePanel, { type TemplateLetter } from './EmailTemplatePanel';
 import { emailOfKey, isEmailKey } from '../../lib/conversationKey';
 import { hasBoldMarkers, isOverSmsLimit, parseBold, SEND_UNKNOWN_MESSAGE, sendFailureMessage, smsLengthWarning, stripBoldMarkers } from './smsText';
 
@@ -206,7 +207,8 @@ export default function MessagesView({
   const [emailData, setEmailData] = useState<(EmailThread & { key: string }) | null>(null);
   const emails = emailData && emailData.key === selectedPhone ? emailData : null;
   const [channelChoice, setChannelChoice] = useState<'text' | 'email' | null>(null);
-  const [emailDraft, setEmailDraft] = useState<EmailDraft>({ to: '', subject: '', body: '' });
+  const [emailDraft, setEmailDraft] = useState<EmailDraft>(EMPTY_EMAIL_DRAFT);
+  const [templateLetter, setTemplateLetter] = useState<TemplateLetter | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [emailConfirmOpen, setEmailConfirmOpen] = useState(false);
   const [emailSending, setEmailSending] = useState(false);
@@ -425,7 +427,8 @@ export default function MessagesView({
       setDraft('');
       setDraftError(null);
       setChannelChoice(null);
-      setEmailDraft({ to: '', subject: '', body: '' });
+      setEmailDraft(EMPTY_EMAIL_DRAFT);
+      setTemplateLetter(null);
       setEmailError(null);
       setEmailConfirmOpen(false);
       shownEmailIdRef.current = 0;
@@ -483,9 +486,14 @@ export default function MessagesView({
     setEmailSending(true);
     setEmailError(null);
     try {
-      const result = await api.sendEmail(key, emailDraft);
+      const { to, template, fields, subject, body } = emailDraft;
+      const result = await api.sendEmail(key, template && templateLetter
+        ? { to, template, fields, subject: templateLetter.subject }
+        : { to, subject, body });
       if (result.sent) {
-        setEmailDraft((d) => ({ ...d, subject: '', body: '' }));
+        setEmailDraft((d) => (template
+          ? { ...d, subject: '', template: '', fields: {}, templateSubject: null }
+          : { ...d, subject: '', body: '' }));
         isNearBottomRef.current = true;
       } else {
         setEmailError(`The email was not sent: ${result.error ?? 'unknown error'}`);
@@ -966,6 +974,7 @@ export default function MessagesView({
   const canEmail = emails != null && emails.composer.enabled && emails.composer.to != null;
   const lastWasEmail = threadItems.length > 0 && threadItems[threadItems.length - 1].kind === 'email';
   const channel: 'text' | 'email' = emailOnly ? 'email' : canEmail ? channelChoice ?? (lastWasEmail ? 'email' : 'text') : 'text';
+  const templateOpen = channel === 'email' && canEmail && emailDraft.template !== '' && !selectedConversation?.blocked;
 
   const trimmedQuery = query.trim();
   const lowerQuery = trimmedQuery.toLowerCase();
@@ -1189,7 +1198,7 @@ export default function MessagesView({
                         onClick={(e) => e.stopPropagation()}
                         aria-label={`Open lead card for ${name ?? formatPhone(c.phoneNumber)}`}
                         title="Open lead card"
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-200 hover:text-zinc-700"
+                        className="hidden h-6 w-6 shrink-0 items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-200 hover:text-zinc-700 lg:flex"
                       >
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                           <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" />
@@ -1202,6 +1211,8 @@ export default function MessagesView({
                       onMarkUnread={() => void markUnread(c.phoneNumber)}
                       onToggleBlock={() => void toggleBlock(c.phoneNumber, c.blocked)}
                       variant="row"
+                      onOpenInfo={() => openThread(c.phoneNumber, true)}
+                      leadHref={canOpenLead && !isEmailKey(c.phoneNumber) ? `/admin/leads/open?phone=${encodeURIComponent(c.phoneNumber)}` : undefined}
                     />
                     <button
                       type="button"
@@ -1211,7 +1222,7 @@ export default function MessagesView({
                         openThread(c.phoneNumber, true);
                       }}
                       aria-label={`Contact info for ${name ?? formatPhone(c.phoneNumber)}`}
-                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-200 hover:text-zinc-600"
+                      className="hidden h-6 w-6 shrink-0 items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-200 hover:text-zinc-600 lg:flex"
                     >
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                         <circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" />
@@ -1311,7 +1322,7 @@ export default function MessagesView({
           </div>
         ) : (
           <>
-            <div data-testid="thread-header" className="flex items-center gap-2 border-b border-zinc-200 px-4 py-3">
+            <div data-testid="thread-header" className="flex items-center gap-1 border-b border-zinc-200 px-3 py-2 sm:gap-2 sm:px-4 sm:py-3">
               <button
                 type="button"
                 data-testid="thread-back-button"
@@ -1346,12 +1357,12 @@ export default function MessagesView({
                 href={`/admin/leads/open?phone=${encodeURIComponent(selectedPhone)}`}
                 data-testid="thread-header-lead-link"
                 aria-label="Open lead card"
-                className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-white px-3 text-xs font-semibold !text-zinc-800 shadow-sm ring-1 ring-zinc-300 hover:bg-zinc-50"
+                className="flex h-10 min-w-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-white px-3 text-xs sm:h-9 font-semibold !text-zinc-800 shadow-sm ring-1 ring-zinc-300 hover:bg-zinc-50"
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                   <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" />
                 </svg>
-                Lead
+                <span className="max-[420px]:sr-only">Lead</span>
               </a>}
               <ConversationMenu
                 phoneNumber={selectedPhone}
@@ -1379,6 +1390,7 @@ export default function MessagesView({
               ref={messageListRef}
               onScroll={handleMessageListScroll}
               data-testid="thread-message-list"
+             
               className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-3"
             >
               {threadLoading ? (
@@ -1422,7 +1434,7 @@ export default function MessagesView({
                             </div>
                           )}
                           <div className={`flex min-w-0 flex-col ${item.email.direction === 'OUTBOUND' ? 'items-end' : 'items-start'}`}>
-                            <EmailBubble email={item.email} />
+                            <EmailBubble email={item.email} conversationKey={selectedPhone} />
                           </div>
                         </div>
                       );
@@ -1525,6 +1537,12 @@ export default function MessagesView({
               )}
             </div>
 
+            {templateOpen && emails && (
+              <EmailTemplatePanel key={selectedPhone} conversationKey={selectedPhone} composer={emails.composer} draft={emailDraft}
+                sending={emailSending} error={emailError} onChange={setEmailDraft}
+                onSend={(letter) => { setTemplateLetter(letter); setEmailConfirmOpen(true); }} />
+            )}
+
             {selectedConversation?.blocked ? (
               // The backend silently refuses to send to a blocked number (see TwilioSmsService) —
               // surfacing that here explicitly, with a one-tap way out, beats letting a manager
@@ -1538,7 +1556,7 @@ export default function MessagesView({
                   type="button"
                   data-testid="thread-composer-unblock-button"
                   onClick={() => void toggleBlock(selectedPhone, true)}
-                  className="shrink-0 rounded-full bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700"
+                  className="min-h-10 shrink-0 rounded-full bg-red-600 px-4 py-1.5 sm:min-h-0 sm:px-3 text-xs font-medium text-white hover:bg-red-700"
                 >
                   Unblock
                 </button>
@@ -1550,7 +1568,7 @@ export default function MessagesView({
                     {(['text', 'email'] as const).map((c) => (
                       <button key={c} type="button" role="radio" aria-checked={channel === c} data-testid={`composer-channel-${c}`}
                         onClick={() => setChannelChoice(c)}
-                        className={`min-h-9 rounded-full px-4 text-sm font-medium sm:min-h-7 ${channel === c ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500 hover:text-zinc-800'}`}>
+                        className={`min-h-10 rounded-full px-4 text-sm font-medium sm:min-h-7 ${channel === c ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500 hover:text-zinc-800'}`}>
                         {c === 'text' ? 'Text' : 'Email'}
                       </button>
                     ))}
@@ -1558,8 +1576,9 @@ export default function MessagesView({
                 )}
                 {channel === 'email' ? (
                   canEmail ? (
-                    <EmailComposer composer={emails.composer} draft={emailDraft} sending={emailSending} error={emailError}
-                      onChange={setEmailDraft} onSend={() => setEmailConfirmOpen(true)} />
+                    // A chosen template is written in the panel over this column instead.
+                    templateOpen ? null : <EmailComposer composer={emails.composer} draft={emailDraft} sending={emailSending} error={emailError}
+                      onChange={setEmailDraft} onSend={() => { setTemplateLetter(null); setEmailConfirmOpen(true); }} />
                   ) : (
                     <p data-testid="email-composer-off" className="p-3 text-sm text-zinc-500">
                       {emails == null ? 'Loading…' : 'Email sending is turned off for this business.'}
@@ -1801,7 +1820,8 @@ export default function MessagesView({
           email={{
             from: emails.composer.fromName ? `${emails.composer.fromName} <${emails.composer.from}>` : emails.composer.from ?? '',
             to: emailDraft.to.trim(),
-            subject: emailDraft.subject.trim(),
+            subject: templateLetter?.subject ?? emailDraft.subject.trim(),
+            html: templateLetter?.html,
           }}
           body={emails.composer.signature ? `${emailDraft.body.trim()}\n\n--\n${emails.composer.signature}` : emailDraft.body.trim()}
           photoCount={0}

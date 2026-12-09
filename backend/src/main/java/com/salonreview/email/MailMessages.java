@@ -7,6 +7,8 @@ import jakarta.mail.Multipart;
 import jakarta.mail.Part;
 import jakarta.mail.Session;
 import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.MimeBodyPart;
+import jakarta.mail.internet.MimeMultipart;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.mail.internet.MimeUtility;
 import org.jsoup.Jsoup;
@@ -33,7 +35,11 @@ public final class MailMessages {
     }
 
     public record Outgoing(String fromAddress, String fromName, String to, String subject, String body,
-                           String messageId, String inReplyTo, String references) {
+                           String messageId, String inReplyTo, String references, String html) {
+        public Outgoing(String fromAddress, String fromName, String to, String subject, String body, String messageId,
+                        String inReplyTo, String references) {
+            this(fromAddress, fromName, to, subject, body, messageId, inReplyTo, references, null);
+        }
     }
 
     /** A received message reduced to what the inbox needs. */
@@ -66,7 +72,19 @@ public final class MailMessages {
         mime.setSentDate(new Date());
         if (m.inReplyTo() != null) mime.setHeader("In-Reply-To", m.inReplyTo());
         if (m.references() != null) mime.setHeader("References", MimeUtility.fold(12, m.references()));
-        mime.setText(m.body(), "UTF-8");
+        if (m.html() == null) {
+            mime.setText(m.body(), "UTF-8");
+        } else {
+            // Plain text first: mail apps show the last alternative they can render.
+            MimeMultipart alternative = new MimeMultipart("alternative");
+            MimeBodyPart plain = new MimeBodyPart();
+            plain.setText(m.body(), "UTF-8");
+            MimeBodyPart rich = new MimeBodyPart();
+            rich.setText(m.html(), "UTF-8", "html");
+            alternative.addBodyPart(plain);
+            alternative.addBodyPart(rich);
+            mime.setContent(alternative);
+        }
         mime.saveChanges();
         return mime;
     }

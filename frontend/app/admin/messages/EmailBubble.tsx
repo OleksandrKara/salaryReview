@@ -1,4 +1,8 @@
+'use client';
+
+import { useState } from 'react';
 import type { EmailMessageDto } from '../../lib/types';
+import EmailLetterDialog from './EmailLetterDialog';
 
 export function EnvelopeIcon({ size = 12, className = '' }: { size?: number; className?: string }) {
   return (
@@ -9,8 +13,9 @@ export function EnvelopeIcon({ size = 12, className = '' }: { size?: number; cla
 }
 
 /** One email in the conversation: a bordered card, so it never looks like a text bubble. */
-export default function EmailBubble({ email }: { email: EmailMessageDto }) {
+export default function EmailBubble({ email, conversationKey }: { email: EmailMessageDto; conversationKey: string }) {
   const out = email.direction === 'OUTBOUND';
+  const [open, setOpen] = useState(false);
   return (
     <div
       data-testid="thread-email-bubble"
@@ -22,7 +27,14 @@ export default function EmailBubble({ email }: { email: EmailMessageDto }) {
         <span className="min-w-0 break-all">Email · {email.from} → {email.to}</span>
       </p>
       <p className="mt-1 break-words font-semibold">{email.subject || '(no subject)'}</p>
-      <p className="mt-1 max-h-96 overflow-y-auto whitespace-pre-wrap break-words">{email.body}</p>
+      <p className={`mt-1 overflow-y-auto whitespace-pre-wrap break-words ${email.template ? 'max-h-24 text-zinc-600' : 'max-h-96'}`}>{email.body}</p>
+      {email.template && (
+        <button type="button" data-testid="thread-email-view-letter" onClick={() => setOpen(true)}
+          className="mt-2 min-h-10 rounded-full bg-white px-4 text-sm font-medium text-sky-700 ring-1 ring-sky-300 hover:bg-sky-100">
+          View the letter
+        </button>
+      )}
+      {open && <EmailLetterDialog conversationKey={conversationKey} id={email.id} subject={email.subject} onClose={() => setOpen(false)} />}
       <p className="mt-1 text-[10px] tabular-nums text-zinc-400">
         {new Date(email.createdAt).toLocaleString('en-US', { hour: 'numeric', minute: '2-digit' })}
         {email.status === 'SENDING' ? ' · Sending…' : ''}
