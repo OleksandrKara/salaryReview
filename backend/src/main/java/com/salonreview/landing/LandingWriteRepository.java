@@ -157,6 +157,10 @@ public class LandingWriteRepository {
                     os_version = EXCLUDED.os_version,
                     browser_name = EXCLUDED.browser_name,
                     browser_version = EXCLUDED.browser_version,
+                    -- The Square booking can create this contact a moment before the site's own call arrives, without a
+                    -- landing page: the page the visitor came from is filled in when it is still empty.
+                    landing_page_slug = COALESCE(NULLIF(marketing.contacts.landing_page_slug, ''), EXCLUDED.landing_page_slug),
+                    variant_name = COALESCE(NULLIF(marketing.contacts.variant_name, ''), EXCLUDED.variant_name),
                     square_customer_id = COALESCE(EXCLUDED.square_customer_id, marketing.contacts.square_customer_id),
                     updated_at = now()
                 """, businessId, phone, givenName, email, trafficSource, trafficSource, utmSource, utmMedium,
@@ -201,6 +205,8 @@ public class LandingWriteRepository {
                         COALESCE(marketing.contacts.sms_marketing_consent, false) OR EXCLUDED.sms_marketing_consent
                     ),
                     email_marketing_consent = EXCLUDED.email_marketing_consent,
+                    landing_page_slug = COALESCE(NULLIF(marketing.contacts.landing_page_slug, ''), EXCLUDED.landing_page_slug),
+                    variant_name = COALESCE(NULLIF(marketing.contacts.variant_name, ''), EXCLUDED.variant_name),
                     square_customer_id = EXCLUDED.square_customer_id,
                     square_booking_id = EXCLUDED.square_booking_id,
                     booking_status = EXCLUDED.booking_status,
