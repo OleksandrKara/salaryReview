@@ -6,7 +6,7 @@ import Link from 'next/link';
  * MessagesView.tsx, which owns the conversation list's own considerably more complex state. */
 export default function MessagesTabs({ active }: { active: 'conversations' | 'emails' }) {
   const tabClass = (tab: 'conversations' | 'emails') =>
-    `rounded-full px-3 py-1.5 text-sm font-medium transition-colors ${
+    `inline-flex min-h-10 items-center rounded-full px-4 py-1.5 sm:min-h-0 sm:px-3 text-sm font-medium transition-colors ${
       // !text-* — found live 2026-09-08: landing.css's app-wide `a { color: inherit }` is
       // unlayered CSS, so it beats any Tailwind text-color *utility* (Tailwind wraps its own
       // utilities in a cascade layer, and an unlayered rule always wins over a layered one

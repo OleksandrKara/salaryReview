@@ -38,6 +38,7 @@ import type {
   AgreementReminderSettings,
   StripeSettings,
   EmailThread,
+  EmailPreviewResult,
   EmailSendResult,
   EmailSettings,
   EmailSettingsUpdate,
@@ -312,7 +313,11 @@ export const api = {
     proxyJson<SignNowAgreementSettings>(`/api/owner/settings/signnow/agreement/trial/check`, 'POST', {}),
   getEmailThread: (key: string) =>
     proxyGet<EmailThread>(`/api/owner/automations/activity/conversations/${encodeURIComponent(key)}/email`),
-  sendEmail: (key: string, body: { to: string; subject: string; body: string }) =>
+  previewEmail: (key: string, body: { to: string; template: string; fields: Record<string, string> }) =>
+    proxyJson<EmailPreviewResult>(`/api/owner/automations/activity/conversations/${encodeURIComponent(key)}/email/preview`, 'POST', body),
+  getEmailHtml: (key: string, id: number) =>
+    proxyGet<{ html: string }>(`/api/owner/automations/activity/conversations/${encodeURIComponent(key)}/email/${id}/html`),
+  sendEmail: (key: string, body: { to: string; subject: string; body?: string; template?: string; fields?: Record<string, string> }) =>
     proxyJson<EmailSendResult>(`/api/owner/automations/activity/conversations/${encodeURIComponent(key)}/email`, 'POST', body),
   updateEmailSettings: (body: EmailSettingsUpdate) => proxyJson<EmailSettings>(`/api/owner/settings/email`, 'PUT', body),
   testEmailConnection: () => proxyJson<EmailTestResult>(`/api/owner/settings/email/test`, 'POST', {}),

@@ -722,8 +722,11 @@ export interface SmsMessageDto {
 
 // One conversation (grouped by phone number) in the manager-facing /admin/messages inbox — see
 // openspec/changes/lead-followup-and-manager-inbox design.md D8.
-export interface EmailMessageDto { id: number; direction: 'INBOUND' | 'OUTBOUND'; from: string; to: string; subject: string; body: string; status: 'SENDING' | 'SENT' | 'FAILED' | 'RECEIVED'; error: string | null; createdAt: string }
-export interface EmailComposer { enabled: boolean; from: string | null; fromName: string | null; to: string | null; signature: string | null; subject: string; blockedReason: string | null; sentToday: number; dailyLimit: number }
+export interface EmailMessageDto { id: number; direction: 'INBOUND' | 'OUTBOUND'; from: string; to: string; subject: string; body: string; status: 'SENDING' | 'SENT' | 'FAILED' | 'RECEIVED'; error: string | null; createdAt: string; template: string | null }
+export interface EmailTemplateOption { key: string; name: string }
+export interface EmailTemplateField { key: string; label: string; type: 'text' | 'url' | 'date' | 'time' | 'select'; value: string; required: boolean; missing: boolean; options: string[] }
+export interface EmailPreviewResult { template: string; name: string; subject: string; html: string; text: string; fields: EmailTemplateField[]; missing: string[]; warning: string | null }
+export interface EmailComposer { enabled: boolean; from: string | null; fromName: string | null; to: string | null; signature: string | null; subject: string; blockedReason: string | null; sentToday: number; dailyLimit: number; templates: EmailTemplateOption[] }
 export interface EmailThread { composer: EmailComposer; messages: EmailMessageDto[] }
 export interface EmailSendResult { sent: boolean; error: string | null; id: number | null }
 export type EmailProvider = 'GMAIL' | 'SMTP';

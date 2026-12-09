@@ -103,8 +103,8 @@ public class PreVisitNurtureScheduler {
     private static final int SEND_FROM_HOUR = 8;
     private static final int SEND_UNTIL_HOUR = 21;
 
-    private static final DateTimeFormatter DAY_FORMAT = DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.US);
-    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("h:mm a", Locale.US);
+    public static final DateTimeFormatter DAY_FORMAT = DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.US);
+    public static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("h:mm a", Locale.US);
     private static final DateTimeFormatter CALENDAR_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'");
     private static final int DEFAULT_CONSULTATION_MINUTES = 30;
 
@@ -444,7 +444,7 @@ public class PreVisitNurtureScheduler {
     /** {@code null} for the generic template pair; a consultation kind when the booking's first
      * service is a consultation ("Online Consultation" vs. the in-studio one), read from the
      * Square catalog name so a renamed or new consultation service keeps working. */
-    static String visitKind(SquareBookingMirror booking, SquareClient square) {
+    public static String visitKind(SquareBookingMirror booking, SquareClient square) {
         List<SquareBookingMirror.Segment> segments = booking.getAppointmentSegments();
         String variationId = segments == null || segments.isEmpty() ? null : segments.get(0).serviceVariationId();
         if (variationId == null) {
@@ -514,7 +514,7 @@ public class PreVisitNurtureScheduler {
         return vars;
     }
 
-    private static String relativeDay(LocalDate day, LocalDate today, ZonedDateTime start) {
+    public static String relativeDay(LocalDate day, LocalDate today, ZonedDateTime start) {
         if (day.equals(today)) return "Today";
         if (day.equals(today.plusDays(1))) return "Tomorrow";
         return start.format(DateTimeFormatter.ofPattern("EEEE", Locale.US));
@@ -526,7 +526,12 @@ public class PreVisitNurtureScheduler {
                                       PreVisitNurtureContent.Studio studio) {
         List<SquareBookingMirror.Segment> segments = booking.getAppointmentSegments();
         Integer minutes = segments == null || segments.isEmpty() ? null : segments.get(0).durationMinutes();
-        Instant start = booking.getStartAt();
+        return calendarUrl(booking.getStartAt(), minutes, online, artist, studio);
+    }
+
+    /** "Add to calendar" link for a consultation; also used by emails written by hand in Messages. */
+    public static String calendarUrl(Instant start, Integer minutes, boolean online, String artist,
+                                     PreVisitNurtureContent.Studio studio) {
         Instant end = start.plus(Duration.ofMinutes(minutes == null || minutes <= 0 ? DEFAULT_CONSULTATION_MINUTES : minutes));
         String title = (online ? "Online PMU consultation (phone call) with " : "PMU consultation with ") + artist;
         String details = online

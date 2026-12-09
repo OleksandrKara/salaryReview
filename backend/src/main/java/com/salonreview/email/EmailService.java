@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -29,10 +30,17 @@ public class EmailService {
     private static final Pattern REPLY_PREFIX = Pattern.compile("(?i)^\\s*((re|fwd?|aw)\\s*:\\s*)+");
 
     public record Composer(boolean enabled, String from, String fromName, String to, String signature, String subject,
-                           String blockedReason, int sentToday, int dailyLimit) {
+                           String blockedReason, int sentToday, int dailyLimit, List<EmailTemplateService.Option> templates) {
     }
 
-    public record SendRequest(String to, String subject, String body) {
+    /** Either free text in {@code body}, or a {@code template} with the values the manager typed in {@code fields}. */
+    public record SendRequest(String to, String subject, String body, String template, Map<String, String> fields) {
+        public SendRequest(String to, String subject, String body) {
+            this(to, subject, body, null, null);
+        }
+    }
+
+    public record PreviewRequest(String to, String template, Map<String, String> fields) {
     }
 
     public record SendResult(boolean sent, String error, Long id) {
@@ -46,10 +54,11 @@ public class EmailService {
     private final SmsEventBroadcaster events;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
+    private final EmailTemplateService templates;
 
     public EmailService(EmailConnectionService connections, EmailStore store, EmailDirectory directory, MailGateway gateway,
                         BlockedNumberRepository blockedNumbers, SmsEventBroadcaster events, JdbcTemplate jdbc,
-                        PlatformTransactionManager transactions) {
+                        PlatformTransactionManager transactions, EmailTemplateService templates) {
         this.connections = connections;
         this.store = store;
         this.directory = directory;
@@ -58,6 +67,7 @@ public class EmailService {
         this.events = events;
         this.jdbc = jdbc;
         this.tx = new TransactionTemplate(transactions);
+        this.templates = templates;
     }
 
     /** A conversation key is a phone number or {@code email:<address>}. */
@@ -78,7 +88,14 @@ public class EmailService {
         String subject = store.latest(businessId, key).map(e -> reply(e.subject())).orElse("");
         return new Composer(enabled, box == null ? null : box.fromAddress(), box == null ? null : box.fromName(), to,
                 box == null ? null : box.signature(), subject, to == null ? null : blockedReason(businessId, key, to),
-                sentToday(businessId, userId), box == null ? 0 : box.dailyLimit());
+                sentToday(businessId, userId), box == null ? 0 : box.dailyLimit(),
+                templates.options(businessId));
+    }
+
+    /** The letter exactly as it would be sent, with the fields still to fill in. */
+    public EmailTemplateService.Rendered preview(long businessId, String rawKey, PreviewRequest request) {
+        return templates.render(businessId, requireKey(rawKey), EmailAddresses.normalize(request.to()), request.template(),
+                request.fields());
     }
 
     /** Why this conversation or address must not be emailed, or null. */
@@ -102,6 +119,17 @@ public class EmailService {
         String threadKey = PhoneNumbers.isEmailKey(key) ? PhoneNumbers.EMAIL_PREFIX + to : key;
         String subject = request.subject() == null ? "" : request.subject().replaceAll("[\\r\\n]+", " ").strip();
         String text = request.body() == null ? "" : request.body().replace("\r\n", "\n").strip();
+        String html = null;
+        String templateKey = null;
+        if (request.template() != null && !request.template().isBlank()) {
+            EmailTemplateService.Rendered letter = templates.render(businessId, threadKey, to, request.template(), request.fields());
+            if (!letter.missing().isEmpty()) throw bad("Fill in first: " + String.join(", ", letter.missing()));
+            String leftover = EmailTemplateRenderer.leftover(letter.html() + " " + subject);
+            if (leftover != null) throw bad("This template still contains " + leftover + " and was not sent");
+            html = letter.html();
+            text = letter.text();
+            templateKey = letter.template();
+        }
         if (subject.isEmpty()) throw bad("Subject is required");
         if (subject.length() > 200) throw bad("The subject is too long");
         if (text.isEmpty()) throw bad("Write the message first");
@@ -115,7 +143,10 @@ public class EmailService {
         String references = parent == null ? null
                 : (parent.references() == null ? "" : parent.references() + " ") + parent.messageId();
         String finalSubject = parent == null ? subject : reply(subject);
-        String body = box.signature() == null ? text : text + "\n\n--\n" + box.signature();
+        // A designed letter signs itself; the mailbox signature belongs to plain letters.
+        String body = html != null || box.signature() == null ? text : text + "\n\n--\n" + box.signature();
+        String htmlBody = html;
+        String template = templateKey;
         String messageId = "<" + UUID.randomUUID() + "@" + box.fromAddress().substring(box.fromAddress().indexOf('@') + 1) + ">";
 
         // Count, duplicate check and the SENDING row happen under one lock, so two clicks or two replicas cannot both pass.
@@ -130,14 +161,15 @@ public class EmailService {
             }
             return jdbc.queryForObject("""
                     INSERT INTO email_message (business_id, direction, from_address, to_address, subject, body_text,
-                        message_id, in_reply_to, "references", thread_key, phone_number, status, sent_by, created_at)
-                    VALUES (?, 'OUT', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SENDING', ?, ?) RETURNING id
+                        message_id, in_reply_to, "references", thread_key, phone_number, status, sent_by, created_at,
+                        html_body, template_key)
+                    VALUES (?, 'OUT', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SENDING', ?, ?, ?, ?) RETURNING id
                     """, Long.class, businessId, box.fromAddress(), to, finalSubject, body, messageId, inReplyTo, references,
-                    threadKey, PhoneNumbers.isEmailKey(threadKey) ? null : threadKey, userId, Timestamp.from(Instant.now()));
+                    threadKey, PhoneNumbers.isEmailKey(threadKey) ? null : threadKey, userId, Timestamp.from(Instant.now()), htmlBody, template);
         });
         try {
             String actualId = gateway.send(box, new MailMessages.Outgoing(box.fromAddress(), box.fromName(), to,
-                    finalSubject, body, messageId, inReplyTo, references));
+                    finalSubject, body, messageId, inReplyTo, references, htmlBody));
             jdbc.update("UPDATE email_message SET status = 'SENT', message_id = ? WHERE id = ?", actualId, id);
             return new SendResult(true, null, id);
         } catch (Exception e) {
@@ -161,6 +193,11 @@ public class EmailService {
 
     public List<EmailStore.Email> thread(long businessId, String key) {
         return store.thread(businessId, requireKey(key));
+    }
+
+    /** The stored design of one sent letter of this conversation. */
+    public java.util.Optional<String> html(long businessId, String key, long id) {
+        return store.html(businessId, requireKey(key), id);
     }
 
     static String bare(String subject) {

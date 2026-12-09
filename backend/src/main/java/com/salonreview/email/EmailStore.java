@@ -15,14 +15,16 @@ import java.util.Optional;
 public class EmailStore {
 
     public record Email(long id, String direction, String from, String to, String subject, String body, String status,
-                        String error, Instant at, Instant readAt, String messageId, String references, String threadKey) {
+                        String error, Instant at, Instant readAt, String messageId, String references, String threadKey,
+                        String templateKey) {
     }
 
     private static final RowMapper<Email> MAPPER = (rs, i) -> new Email(rs.getLong("id"), rs.getString("direction"),
             rs.getString("from_address"), rs.getString("to_address"), rs.getString("subject"), rs.getString("body_text"),
             rs.getString("status"), rs.getString("error"), rs.getTimestamp("created_at").toInstant(),
             rs.getTimestamp("read_at") == null ? null : rs.getTimestamp("read_at").toInstant(),
-            rs.getString("message_id"), rs.getString("references"), rs.getString("thread_key"));
+            rs.getString("message_id"), rs.getString("references"), rs.getString("thread_key"),
+            rs.getString("template_key"));
 
     private final JdbcTemplate jdbc;
 
@@ -44,6 +46,11 @@ public class EmailStore {
                     OR lower(CASE WHEN direction = 'IN' THEN from_address ELSE to_address END) = ANY(?::text[]))
                 ORDER BY created_at DESC LIMIT 100
                 """, MAPPER, businessId, key, mails);
+    }
+
+    public Optional<String> html(long businessId, String key, long id) {
+        return jdbc.queryForList("SELECT html_body FROM email_message WHERE business_id = ? AND thread_key = ? AND id = ? "
+                + "AND html_body IS NOT NULL", String.class, businessId, key, id).stream().findFirst();
     }
 
     public Optional<Email> latest(long businessId, String key) {

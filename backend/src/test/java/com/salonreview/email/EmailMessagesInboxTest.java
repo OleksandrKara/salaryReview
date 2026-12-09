@@ -56,6 +56,7 @@ class EmailMessagesInboxTest {
     @Autowired private SmsMessageLogService smsLog;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager transactions;
+    @Autowired private EmailTemplateService templates;
 
     private HttpServer google;
     private GreenMail mail;
@@ -112,7 +113,7 @@ class EmailMessagesInboxTest {
         store = new EmailStore(jdbc);
         EmailDirectory directory = new EmailDirectory(jdbc);
         SmsEventBroadcaster events = new SmsEventBroadcaster();
-        emails = new EmailService(connections, store, directory, gateway, blockedNumbers, events, jdbc, transactions);
+        emails = new EmailService(connections, store, directory, gateway, blockedNumbers, events, jdbc, transactions, templates);
         telegram = mock(TelegramNotificationService.class);
         when(telegram.sendPlainText(anyLong(), anyString())).thenReturn(true);
         inbox = new EmailInboxService(connections, store, directory, gateway, events, telegram, jdbc, "https://app.test");
@@ -348,5 +349,79 @@ class EmailMessagesInboxTest {
         var refused = connections.check(b);
         assertThat(refused.sendOk()).isFalse();
         assertThat(refused.sendMessage()).doesNotContain("wrong-password");
+    }
+
+    @Test
+    @DisplayName("every personal template renders from typed values with nothing foreign or broken left")
+    void personalTemplates() {
+        for (long business : new long[]{1L, 2L}) {
+            assertThat(templates.options(business)).isNotEmpty().extracting(EmailTemplateService.Option::key)
+                    .doesNotContain("pmu_thank_you_offer", "color_booster_winback_oneoff", "consultation_reengage_offer",
+                            "labor_day_design_promo");
+            for (var option : templates.options(business)) {
+                var empty = templates.render(business, "email:nobody@nowhere.test", "nobody@nowhere.test", option.key(), Map.of());
+                var rendered = templates.render(business, "email:nobody@nowhere.test", "nobody@nowhere.test", option.key(), filled(empty));
+                assertThat(rendered.missing()).as(option.key()).isEmpty();
+                assertThat(rendered.html()).as(option.key()).doesNotContain("*|", "{{", "<!--", "<mark", "list-manage", "href=\"#\"")
+                        .doesNotContainIgnoringCase("unsubscribe").contains("Reply STOP to stop emails.");
+                assertThat(rendered.text()).as(option.key()).doesNotContain("*|", "{{", "<").contains("Reply STOP to stop emails.");
+                assertThat(rendered.subject()).as(option.key()).isNotBlank().doesNotContain("{", "[");
+            }
+        }
+    }
+
+    private static Map<String, String> filled(EmailTemplateService.Rendered r) {
+        Map<String, String> values = new LinkedHashMap<>();
+        for (var f : r.fields()) {
+            values.put(f.key(), switch (f.type()) {
+                case "url" -> "https://example.test/go?a=1&b=2";
+                case "date" -> "2030-01-05";
+                case "time" -> "14:30";
+                case "select" -> f.options().get(0);
+                default -> "Jane";
+            });
+        }
+        return values;
+    }
+
+    @Test
+    @DisplayName("a template is refused until its gaps are filled, then goes out as HTML plus text and is logged")
+    void sendTemplate() throws Exception {
+        long pmu = 2L;
+        // The catalog is per business id, and a fresh database only has business 1.
+        jdbc.update("INSERT INTO business (id, name, short_code, timezone, active) VALUES (2, 'PMU', 'tpl-pmu', 'UTC', true) "
+                + "ON CONFLICT (id) DO NOTHING");
+        jdbc.update("DELETE FROM email_connection WHERE business_id = ?", pmu);
+        String to = "jane.template@example.test";
+        long own = b;
+        b = pmu;
+        gmailBusiness(true, 40);
+        b = own;
+        var gap = new EmailService.SendRequest(to, "Hello", null, "academy_checkin", Map.of("FNAME", "Jane"));
+        assertThatThrownBy(() -> emails.send(pmu, "email:" + to, gap, 7L))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("Courses");
+        assertThat(gmailSent).isEmpty();
+
+        var preview = emails.preview(pmu, "email:" + to,
+                new EmailService.PreviewRequest(to, "academy_checkin", Map.of("FNAME", "Jane")));
+        assertThat(preview.missing()).containsExactly("Courses (separate with ;)");
+        assertThat(preview.html()).contains("<mark").contains("[Courses]");
+
+        var sent = emails.send(pmu, "email:" + to, new EmailService.SendRequest(to, preview.subject(), null, "academy_checkin",
+                Map.of("FNAME", "<b>Jane</b>", "COURSES", "Brows <Basic>")), 7L);
+        assertThat(sent.sent()).isTrue();
+        MimeMessage mime = new MimeMessage(null, new ByteArrayInputStream(gmailSent.get(0)));
+        assertThat(mime.getContentType()).startsWith("multipart/alternative");
+        var parts = (jakarta.mail.Multipart) mime.getContent();
+        assertThat(parts.getBodyPart(0).getContentType()).startsWith("text/plain");
+        assertThat(parts.getBodyPart(1).getContentType()).startsWith("text/html");
+        assertThat(String.valueOf(parts.getBodyPart(0).getContent())).contains("Brows <Basic>");
+        assertThat(String.valueOf(parts.getBodyPart(1).getContent())).contains("Brows &lt;Basic&gt;", "&lt;b&gt;Jane")
+                .doesNotContain("*|", "{{", "<b>Jane");
+        assertThat(jdbc.queryForMap("SELECT template_key, body_text, html_body FROM email_message WHERE id = ?", sent.id()))
+                .containsEntry("template_key", "academy_checkin")
+                .satisfies(row -> assertThat((String) row.get("html_body")).contains("<html"));
+        assertThat(emails.html(pmu, "email:" + to, sent.id())).isPresent();
+        assertThat(emails.html(b, "email:" + to, sent.id())).isEmpty();
     }
 }

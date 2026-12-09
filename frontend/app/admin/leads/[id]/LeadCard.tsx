@@ -477,7 +477,7 @@ export default function LeadCard({ initial, language = null, stopFunnel = null, 
           value={lead.status}
           disabled={busy}
           onChange={(e) => (e.target.value === 'LOST' ? setLosing(true) : e.target.value === 'CONTACTED' && lead.status === 'NEW' ? setSheet(true) : send(`/api/leads/${lead.id}`, 'PATCH', { status: e.target.value }))}
-          className={`${field} py-2`}
+          className={`${field} min-h-10 py-2 sm:min-h-0`}
         >
           {lead.status === 'OUTDATED' && <option value="OUTDATED" disabled>{t(language, 'leadStatusOUTDATED')}</option>}
           {STATUSES.map((s) => <option key={s} value={s}>{lead.status === 'OUTDATED' && s === 'NEW' ? t(language, 'outdatedMoveOut') : t(language, `leadStatus${s}` as 'leadStatusNEW')}</option>)}
@@ -546,7 +546,7 @@ export default function LeadCard({ initial, language = null, stopFunnel = null, 
               key={x.id}
               onClick={() => setTab(x.id)}
               aria-current={tab === x.id}
-              className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-sm ${tab === x.id ? 'bg-zinc-900 text-white' : 'text-zinc-700 hover:bg-zinc-100'}`}
+              className={`flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-sm sm:min-h-0 ${tab === x.id ? 'bg-zinc-900 text-white' : 'text-zinc-700 hover:bg-zinc-100'}`}
             >
               {x.label}
               {x.n != null && x.n > 0 && <span className={`rounded-full px-1.5 text-xs tabular-nums ${tab === x.id ? 'bg-white/20' : 'bg-zinc-100 text-zinc-600'}`}>{x.n}</span>}
@@ -745,7 +745,7 @@ export default function LeadCard({ initial, language = null, stopFunnel = null, 
 
       {tab === 'emails' && (
         <section className="flex flex-col gap-2">
-          {mailChat && lead.email && <Link href={mailChat} className={`${link} self-start py-2`}>{t(language, 'crmWriteEmail')}</Link>}
+          {mailChat && lead.email && <Link href={mailChat} className={`${link} inline-flex min-h-10 items-center self-start py-2 sm:min-h-0`}>{t(language, 'crmWriteEmail')}</Link>}
           {directEmails.length > 0 && (
             <>
               <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{t(language, 'crmDirectEmails')}</h3>

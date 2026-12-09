@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { t } from '../../lib/i18n';
 import type { Language } from '../../lib/types';
+import EmailPreview from './EmailPreview';
 import { CONFIRM_ARM_MS, confirmArmed, maskedPhone } from './confirmSend';
 
 const CLOSE_DISTANCE = 90;
@@ -15,7 +16,7 @@ export default function ConfirmSendDialog({ language, recipientName, phone, chan
   phone: string;
   channel: 'SMS' | 'MMS' | 'Email';
   /** Set for an email: who it is from and to, and its subject. */
-  email?: { from: string; to: string; subject: string };
+  email?: { from: string; to: string; subject: string; html?: string };
   body: string;
   photoCount: number;
   sending: boolean;
@@ -66,13 +67,13 @@ export default function ConfirmSendDialog({ language, recipientName, phone, chan
   const masked = email ? null : maskedPhone(phone);
 
   return createPortal(
-    <div data-testid="confirm-send-backdrop" className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
+    <div data-testid="confirm-send-backdrop" className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
       onMouseDown={(e) => { if (e.target === e.currentTarget) cancel(); }}>
       <div
         ref={panel} role="alertdialog" aria-modal="true" aria-labelledby="confirm-send-title" aria-describedby="confirm-send-body" tabIndex={-1} onKeyDown={onKey}
         data-testid="confirm-send-dialog" data-arm-ms={CONFIRM_ARM_MS}
         style={drag ? { transform: `translateY(${drag}px)`, transition: 'none' } : undefined}
-        className="flex max-h-[92dvh] w-full flex-col rounded-t-2xl bg-white shadow-xl outline-none sm:max-w-md sm:rounded-2xl"
+        className={`flex max-h-[92dvh] w-full flex-col rounded-t-2xl bg-white shadow-xl outline-none sm:rounded-2xl ${email?.html ? 'sm:max-w-2xl' : 'sm:max-w-md'}`}
       >
         <div data-sheet-handle role="separator" aria-label={t(language, 'remDragHandle')} {...handle}
           className="flex h-7 shrink-0 cursor-grab touch-none items-center justify-center sm:hidden">
@@ -94,10 +95,14 @@ export default function ConfirmSendDialog({ language, recipientName, phone, chan
               <dt className="text-zinc-500">Subject</dt><dd className="break-words font-semibold">{email.subject}</dd>
             </dl>
           )}
-          <p id="confirm-send-body" data-testid="confirm-send-preview"
-            className="whitespace-pre-wrap break-words rounded-xl bg-sky-50 px-3 py-2 text-base text-zinc-900 ring-1 ring-sky-100 sm:text-sm">
-            {body || t(language, 'confirmSendPhotoOnly')}
-          </p>
+          {email?.html ? (
+            <div id="confirm-send-body" data-testid="confirm-send-preview"><EmailPreview html={email.html} title={email.subject} /></div>
+          ) : (
+            <p id="confirm-send-body" data-testid="confirm-send-preview"
+              className="whitespace-pre-wrap break-words rounded-xl bg-sky-50 px-3 py-2 text-base text-zinc-900 ring-1 ring-sky-100 sm:text-sm">
+              {body || t(language, 'confirmSendPhotoOnly')}
+            </p>
+          )}
           {photoCount > 0 && (
             <p className="mt-2 text-sm text-zinc-600">{t(language, 'confirmSendPhotos')}: {photoCount}</p>
           )}

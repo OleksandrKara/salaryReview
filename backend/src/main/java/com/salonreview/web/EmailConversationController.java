@@ -1,9 +1,14 @@
 package com.salonreview.web;
 
+import java.util.Map;
+import org.springframework.http.ResponseEntity;
 import com.salonreview.config.AppUserPrincipal;
 import com.salonreview.config.CurrentBusinessContext;
 import com.salonreview.email.EmailService;
 import com.salonreview.email.EmailStore;
+import com.salonreview.email.EmailTemplateService;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -23,11 +28,17 @@ public class EmailConversationController {
         this.business = business;
     }
 
+    /** The reason has to reach the screen: Spring leaves it out of the error body by default. */
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, String>> refused(ResponseStatusException e) {
+        return ResponseEntity.status(e.getStatusCode()).body(Map.of("message", e.getReason() == null ? "Request failed" : e.getReason()));
+    }
+
     public record EmailDto(long id, String direction, String from, String to, String subject, String body, String status,
-                           String error, Instant createdAt) {
+                           String error, Instant createdAt, String template) {
         static EmailDto of(EmailStore.Email e) {
             return new EmailDto(e.id(), "IN".equals(e.direction()) ? "INBOUND" : "OUTBOUND", e.from(), e.to(), e.subject(),
-                    e.body(), e.status(), e.error(), e.at());
+                    e.body(), e.status(), e.error(), e.at(), e.templateKey());
         }
     }
 
@@ -39,6 +50,20 @@ public class EmailConversationController {
         long businessId = business.id();
         return new EmailThreadDto(emails.composer(businessId, key, me == null ? null : me.getUserId()),
                 emails.thread(businessId, key).stream().map(EmailDto::of).toList());
+    }
+
+    @PostMapping("/preview")
+    public EmailTemplateService.Rendered preview(@PathVariable String key, @RequestBody EmailService.PreviewRequest request) {
+        return emails.preview(business.id(), key, request);
+    }
+
+    public record HtmlDto(String html) {
+    }
+
+    @GetMapping("/{id}/html")
+    public HtmlDto html(@PathVariable String key, @PathVariable long id) {
+        return new HtmlDto(emails.html(business.id(), key, id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND)));
     }
 
     @PostMapping
