@@ -905,6 +905,7 @@ const STRINGS = {
   crmFilterSquare: { EN: 'Square payments', RU: 'Оплаты Square' },
   crmFilterStripe: { EN: 'Stripe payments', RU: 'Оплаты Stripe' },
   crmFilterAgreements: { EN: 'Agreements', RU: 'Договоры' },
+  smsUnicodeWarn: { EN: 'Emoji and special characters make this text cost more: a part holds 70 characters instead of 160. This text costs {now} SMS instead of {plain}. Texts are not free, so I recommend removing the emoji \u{1F64F}', RU: 'Эмодзи и спецсимволы удорожают текст: в одной части 70 символов вместо 160. Сейчас это {now} SMS вместо {plain}. SMS не бесплатные, рекомендую убрать эмодзи \u{1F64F}' },
   crmFilterNotes: { EN: 'Notes', RU: 'Заметки' },
   crmFilterSystem: { EN: 'System', RU: 'Система' },
   crmSquareNote: { EN: 'Note in Square', RU: 'Заметка в Square' },

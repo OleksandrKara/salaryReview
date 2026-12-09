@@ -17,6 +17,8 @@ import FeedbackFormClickedIcon from './FeedbackFormClickedIcon';
 import SpamFlagIcon from './SpamFlagIcon';
 import ConversationMenu from './ConversationMenu';
 import EmojiPicker from './EmojiPicker';
+import { unicodeCost } from '../../lib/smsEncoding';
+import { tf } from '../../lib/i18n';
 import EmailFollowUpCard from './EmailFollowUpCard';
 import { dispatchSmsUnreadCountChanged } from '../../lib/smsUnreadEvent';
 import ConfirmSendDialog from './ConfirmSendDialog';
@@ -1636,6 +1638,15 @@ export default function MessagesView({
                         </svg>
                       )}
                     </button>
+                    {(() => {
+                      // An emoji or special character doubles the price of the text: say so while it is being typed.
+                      const cost = unicodeCost(draft);
+                      return cost ? (
+                        <p role="note" data-testid="composer-unicode-warning" className="mt-1 rounded-lg bg-amber-50 px-3 py-1.5 text-xs text-amber-900 ring-1 ring-amber-200">
+                          {tf(language ?? null, 'smsUnicodeWarn', { now: cost.now, plain: cost.plain })}
+                        </p>
+                      ) : null;
+                    })()}
                   </div>
                   <button
                     type="submit"
