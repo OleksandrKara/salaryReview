@@ -120,6 +120,7 @@ class SmsActivityControllerTest {
         @Override public String getLastMessageDeliveryStatus() { return null; }
         @Override public String getLastMessageDeliveryErrorMessage() { return null; }
         @Override public boolean getHasNegativeFeedback() { return false; }
+        @Override public String getLastMessageChannel() { return "SMS"; }
     }
 
     @Test

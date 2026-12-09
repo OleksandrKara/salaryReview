@@ -37,6 +37,11 @@ import type {
   SignNowAgreementSettings,
   AgreementReminderSettings,
   StripeSettings,
+  EmailThread,
+  EmailSendResult,
+  EmailSettings,
+  EmailSettingsUpdate,
+  EmailTestResult,
   StripeTestResult,
   StripeMode,
   SignNowSettingsDto,
@@ -305,6 +310,13 @@ export const api = {
     `/api/owner/settings/signnow/agreement/trial${course ? `?course=${encodeURIComponent(course)}` : ''}`, 'POST', {}),
   checkSignNowTrial: () =>
     proxyJson<SignNowAgreementSettings>(`/api/owner/settings/signnow/agreement/trial/check`, 'POST', {}),
+  getEmailThread: (key: string) =>
+    proxyGet<EmailThread>(`/api/owner/automations/activity/conversations/${encodeURIComponent(key)}/email`),
+  sendEmail: (key: string, body: { to: string; subject: string; body: string }) =>
+    proxyJson<EmailSendResult>(`/api/owner/automations/activity/conversations/${encodeURIComponent(key)}/email`, 'POST', body),
+  updateEmailSettings: (body: EmailSettingsUpdate) => proxyJson<EmailSettings>(`/api/owner/settings/email`, 'PUT', body),
+  testEmailConnection: () => proxyJson<EmailTestResult>(`/api/owner/settings/email/test`, 'POST', {}),
+
   updateStripeSettings: (body: { activeMode: StripeMode; testKey?: string; liveKey?: string }) =>
     proxyJson<StripeSettings>(`/api/owner/settings/stripe`, 'PUT', body),
   setStripeLiveInvoices: (enabled: boolean) =>

@@ -7,12 +7,14 @@ import type { SmsConversationDto } from '../lib/types';
 import { setFaviconBadge } from '../lib/faviconBadge';
 import { playNotificationSound, primeAudio } from '../lib/notificationSound';
 import { onSmsUnreadCountChanged } from '../lib/smsUnreadEvent';
+import { emailOfKey, isEmailKey } from '../lib/conversationKey';
 
 const POLL_INTERVAL_MS = 25_000;
 /** Older than this is not "a new text": e.g. a thread someone just marked unread again. */
 const NEW_MESSAGE_WINDOW_MS = 10 * 60_000;
 
 function formatPhone(phone: string): string {
+  if (isEmailKey(phone)) return emailOfKey(phone);
   const digits = phone.replace(/\D/g, '');
   if (digits.length === 11 && digits.startsWith('1')) {
     return `(${digits.slice(1, 4)}) ${digits.slice(4, 7)}-${digits.slice(7)}`;
@@ -112,7 +114,7 @@ export default function MessagesNotifierIcon({ initialUnreadCount }: { initialUn
           if (Date.now() - Date.parse(c.lastMessageAt) > NEW_MESSAGE_WINDOW_MS) continue;
           sawNewInbound = true;
           if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-            const notification = new Notification(`New text from ${formatPhone(c.phoneNumber)}`, {
+            const notification = new Notification(`New ${c.lastMessageChannel === 'EMAIL' ? 'email' : 'text'} from ${formatPhone(c.phoneNumber)}`, {
               body: c.lastMessageBody,
               tag: c.phoneNumber, // replaces any still-showing notification for the same customer
             });

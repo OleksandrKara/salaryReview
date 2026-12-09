@@ -173,7 +173,8 @@ public class LeadFollowUpService {
                              List<Appointment> appointments, Spend spend, List<EmailSent> emails,
                              List<Sms> sms, String squareNote, List<Payment> payments, List<Form> forms,
                              Place place, Badges badges, List<Reminder> reminders, Journey journey,
-                             java.util.Map<String, String> firstTouch, NameInfo nameInfo, Outlook outlook) {}
+                             java.util.Map<String, String> firstTouch, NameInfo nameInfo, Outlook outlook,
+                             List<com.salonreview.email.EmailStore.Email> directEmails) {}
 
     /** The one name every screen shows, other names seen for this phone, and whether staff can change it (needs a Square profile). */
     public record NameInfo(String name, List<String> alternates, boolean canRename) {}
@@ -524,7 +525,8 @@ public class LeadFollowUpService {
         return new LeadDetail(lead, touches, events, origins(lead), appointments, spend, emails(lead),
                 sms(lead), squareNote(lead), payments, forms(lead, touches), place(lead), badges(lead),
                 "NEW".equals(lead.status()) || "CONTACTED".equals(lead.status()) ? reminders(lead.id()) : List.of(),
-                journey(lead), firstTouch, nameInfo(lead), outlook(appointments, spend, payments, Instant.now()));
+                journey(lead), firstTouch, nameInfo(lead), outlook(appointments, spend, payments, Instant.now()),
+                new com.salonreview.email.EmailStore(jdbc).forPerson(business.id(), lead.phoneNumber(), emailsOf(lead)));
     }
 
     private NameInfo nameInfo(LeadView lead) {

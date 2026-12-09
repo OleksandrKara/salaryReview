@@ -223,6 +223,9 @@ export default function LeadCard({ initial, language = null, stopFunnel = null, 
 
   const title = data.nameInfo?.name ?? lead.name ?? lead.phoneNumber ?? lead.email ?? '';
   const chat = lead.phoneNumber ? `/admin/messages?phone=${encodeURIComponent(lead.phoneNumber)}` : null;
+  // Where "Write email" goes: the same conversation as the texts, or the address itself for a lead without a phone.
+  const mailChat = chat ?? (lead.email ? `/admin/messages?phone=${encodeURIComponent(`email:${lead.email.trim().toLowerCase()}`)}` : null);
+  const directEmails = data.directEmails ?? [];
   const overdue = lead.callbackAt != null && new Date(lead.callbackAt).getTime() <= now && (lead.status === 'NEW' || lead.status === 'CONTACTED');
 
   const items: Item[] = [
@@ -260,6 +263,11 @@ export default function LeadCard({ initial, language = null, stopFunnel = null, 
     }),
     ...data.sms.map((m): Item => ({
       key: `s${m.id}`, at: m.at, kind: 'sms', inbound: m.direction === 'INBOUND', label: t(language, m.direction === 'INBOUND' ? 'crmSmsIn' : 'crmSmsOut'), text: m.body, media: m.media.map((x) => x.url),
+    })),
+    ...(data.directEmails ?? []).map((m): Item => ({
+      key: `de${m.id}`, at: m.at, kind: 'email', inbound: m.direction === 'IN',
+      label: t(language, m.direction === 'IN' ? 'crmEmailReceivedEvent' : 'crmEmailSentEvent'),
+      text: [m.subject, m.status === 'FAILED' ? 'Not delivered' : null, m.body.length > 300 ? `${m.body.slice(0, 300)}…` : m.body].filter(Boolean).join('\n'),
     })),
     ...data.emails.map((m): Item => ({
       key: `m${m.id}`, at: m.sentAt, kind: 'email', label: t(language, 'crmEmailSentEvent'), text: m.kind, emailId: m.id,
@@ -307,7 +315,7 @@ export default function LeadCard({ initial, language = null, stopFunnel = null, 
     { id: 'notes', label: t(language, 'crmTabNotes'), n: notes.length + (data.squareNote ? 1 : 0) },
     ...(lead.squareCustomerId ? [{ id: 'visits' as const, label: t(language, 'crmTabVisits'), n: data.appointments.length }] : []),
     { id: 'images', label: t(language, 'crmTabImages'), n: photos.length },
-    { id: 'emails', label: t(language, 'crmTabEmails'), n: data.emails.length },
+    { id: 'emails', label: t(language, 'crmTabEmails'), n: data.emails.length + directEmails.length },
     { id: 'web', label: t(language, 'crmTabWeb'), n: data.origins.length + (data.journey?.visits.length ?? 0) },
   ];
 
@@ -737,6 +745,29 @@ export default function LeadCard({ initial, language = null, stopFunnel = null, 
 
       {tab === 'emails' && (
         <section className="flex flex-col gap-2">
+          {mailChat && lead.email && <Link href={mailChat} className={`${link} self-start py-2`}>{t(language, 'crmWriteEmail')}</Link>}
+          {directEmails.length > 0 && (
+            <>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{t(language, 'crmDirectEmails')}</h3>
+              <ul className="flex flex-col gap-1">
+                {directEmails.map((m) => (
+                  <li key={m.id} className="rounded-lg ring-1 ring-zinc-200">
+                    <details>
+                      <summary className="cursor-pointer px-3 py-2 text-sm">
+                        <span className="font-medium text-zinc-800">{m.subject || '(no subject)'}</span>
+                        <span className="ml-2 text-xs text-zinc-500">{t(language, m.direction === 'IN' ? 'crmEmailReceivedEvent' : 'crmEmailSentEvent')} · {fmt(m.at, language)}</span>
+                        {m.status === 'FAILED' && <span className="ml-2 rounded bg-red-100 px-1.5 text-xs text-red-700">Not delivered</span>}
+                      </summary>
+                      <div className="border-t border-zinc-200 px-3 py-2 text-sm">
+                        <p className="break-all text-xs text-zinc-500">{m.from} → {m.to}</p>
+                        <p className="mt-1 whitespace-pre-wrap break-words">{m.body}</p>
+                      </div>
+                    </details>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           {data.emails.length === 0 && <p className="text-sm text-zinc-500">{t(language, 'crmEmailsEmpty')}</p>}
           <ul className="flex flex-col gap-1">
             {data.emails.map((m) => (

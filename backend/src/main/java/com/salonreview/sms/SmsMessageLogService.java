@@ -92,6 +92,14 @@ public class SmsMessageLogService {
         this.failureAlerts = failureAlerts;
     }
 
+    private com.salonreview.email.EmailStore emails;
+
+    /** Setter so tests that build this service directly stay unchanged; with it, the inbox counts both channels. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setEmails(com.salonreview.email.EmailStore emails) {
+        this.emails = emails;
+    }
+
     /** Logs a send that Twilio rejected or that never got an answer, keeping the real error code
      * on the row (delivery_status "failed") instead of a bare "send_failed". */
     public SmsMessage logOutboundFailure(Long businessId, String templateKey, String automationKey, String phoneNumber,
@@ -268,6 +276,11 @@ public class SmsMessageLogService {
         for (String phoneNumber : repository.findPhoneNumbersMatchingNameOrDigits(businessId, trimmed, digits)) {
             byPhone.putIfAbsent(phoneNumber, new ConversationSearchHit(phoneNumber, "", "OUTBOUND", Instant.EPOCH));
         }
+        if (emails != null) {
+            for (var h : emails.search(businessId, trimmed)) {
+                byPhone.putIfAbsent(h.key(), new ConversationSearchHit(h.key(), h.snippet(), h.direction(), h.at()));
+            }
+        }
         return new ArrayList<>(byPhone.values());
     }
 
@@ -368,7 +381,8 @@ public class SmsMessageLogService {
     }
 
     public long unreadCount(Long businessId) {
-        return repository.countByBusinessIdAndDirectionAndReadAtIsNull(businessId, "INBOUND");
+        return repository.countByBusinessIdAndDirectionAndReadAtIsNull(businessId, "INBOUND")
+                + (emails == null ? 0 : emails.unreadCount(businessId));
     }
 
     /** Applies a Twilio delivery-status callback to the row it was sent from — see
@@ -435,6 +449,9 @@ public class SmsMessageLogService {
         String normalized = PhoneNumbers.normalize(phoneNumber);
         Instant now = Instant.now();
         int updated = repository.markThreadRead(businessId, normalized, now, now.minus(MANUAL_UNREAD_GRACE));
+        if (emails != null) {
+            updated += emails.markThreadRead(businessId, normalized, now.minus(MANUAL_UNREAD_GRACE));
+        }
         if (updated > 0) {
             events.broadcast(normalized);
         }
@@ -464,7 +481,17 @@ public class SmsMessageLogService {
     @Transactional
     public void markThreadUnread(Long businessId, String phoneNumber) {
         String normalized = PhoneNumbers.normalize(phoneNumber);
-        repository.markLastInboundUnread(businessId, normalized);
+        // Only the newest incoming message becomes unread, whichever channel it came on.
+        Optional<Instant> email = emails == null ? Optional.empty() : emails.latestInboundAt(businessId, normalized);
+        boolean emailIsNewer = email.isPresent() && repository
+                .findFirstByBusinessIdAndPhoneNumberAndDirectionOrderByCreatedAtDesc(businessId, normalized, "INBOUND")
+                .map(sms -> sms.getCreatedAt() == null || sms.getCreatedAt().isBefore(email.get()))
+                .orElse(true);
+        if (emailIsNewer) {
+            emails.markLastInboundUnread(businessId, normalized);
+        } else {
+            repository.markLastInboundUnread(businessId, normalized);
+        }
         events.broadcast(normalized);
     }
 }

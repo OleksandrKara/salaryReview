@@ -17,6 +17,7 @@ import type {
   SignNowAgreementSettings,
   AgreementReminderSettings,
   StripeSettings,
+  EmailSettings,
   SignNowSettingsDto,
   SeoOverviewDto,
   AiVisibilityOverview,
@@ -232,6 +233,7 @@ export const serverApi = {
   getSeoConnection: () => serverFetch<SeoConnectionDto>(`/api/owner/settings/seo`),
 
   getSignNowSettings: () => serverFetch<SignNowSettingsDto>(`/api/owner/settings/signnow`),
+  getEmailSettings: () => serverFetch<EmailSettings>(`/api/owner/settings/email`),
   getStripeSettings: () => serverFetch<StripeSettings>(`/api/owner/settings/stripe`),
   getAgreementReminder: () => serverFetch<AgreementReminderSettings>(`/api/owner/settings/signnow/agreement/reminder`),
   getSignNowAgreementSettings: () => serverFetch<SignNowAgreementSettings>(`/api/owner/settings/signnow/agreement`),

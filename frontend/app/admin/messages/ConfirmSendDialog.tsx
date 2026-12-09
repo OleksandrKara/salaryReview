@@ -9,11 +9,13 @@ import { CONFIRM_ARM_MS, confirmArmed, maskedPhone } from './confirmSend';
 const CLOSE_DISTANCE = 90;
 const FOCUSABLE = 'button:not([disabled]), [tabindex="0"]';
 
-export default function ConfirmSendDialog({ language, recipientName, phone, channel, body, photoCount, sending, onConfirm, onCancel }: {
+export default function ConfirmSendDialog({ language, recipientName, phone, channel, body, photoCount, sending, email, onConfirm, onCancel }: {
   language: Language | null;
   recipientName: string | null;
   phone: string;
-  channel: 'SMS' | 'MMS';
+  channel: 'SMS' | 'MMS' | 'Email';
+  /** Set for an email: who it is from and to, and its subject. */
+  email?: { from: string; to: string; subject: string };
   body: string;
   photoCount: number;
   sending: boolean;
@@ -61,7 +63,7 @@ export default function ConfirmSendDialog({ language, recipientName, phone, chan
     onPointerCancel: () => { startY.current = null; setDrag(0); },
   };
 
-  const masked = maskedPhone(phone);
+  const masked = email ? null : maskedPhone(phone);
 
   return createPortal(
     <div data-testid="confirm-send-backdrop" className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
@@ -85,6 +87,13 @@ export default function ConfirmSendDialog({ language, recipientName, phone, chan
           </p>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-3">
+          {email && (
+            <dl data-testid="confirm-send-email" className="mb-2 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5 text-sm">
+              <dt className="text-zinc-500">From</dt><dd className="break-all">{email.from}</dd>
+              <dt className="text-zinc-500">To</dt><dd className="break-all">{email.to}</dd>
+              <dt className="text-zinc-500">Subject</dt><dd className="break-words font-semibold">{email.subject}</dd>
+            </dl>
+          )}
           <p id="confirm-send-body" data-testid="confirm-send-preview"
             className="whitespace-pre-wrap break-words rounded-xl bg-sky-50 px-3 py-2 text-base text-zinc-900 ring-1 ring-sky-100 sm:text-sm">
             {body || t(language, 'confirmSendPhotoOnly')}

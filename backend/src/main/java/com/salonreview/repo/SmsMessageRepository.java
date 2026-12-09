@@ -47,6 +47,8 @@ public interface SmsMessageRepository extends JpaRepository<SmsMessage, Long> {
          * message — this is a permanent flag, so it stays true even once the conversation moves
          * on to friendlier messages. See {@code SmsMessage#negativeFeedbackAt}. */
         boolean getHasNegativeFeedback();
+        /** {@code SMS} or {@code EMAIL}: the channel of the last message. */
+        String getLastMessageChannel();
     }
 
     /** Shared by all three conversation-summary queries below: a phone number's most recent
@@ -62,12 +64,14 @@ public interface SmsMessageRepository extends JpaRepository<SmsMessage, Long> {
      * an SMS being clicked never bumps the conversation either (only new sends/replies do). */
     String LATEST_ACTIVITY_SQL = """
                 SELECT DISTINCT ON (phone_number) phone_number, last_message_at, last_message_body,
-                       last_message_direction, last_message_delivery_status, last_message_delivery_error_message
+                       last_message_direction, last_message_delivery_status, last_message_delivery_error_message,
+                       last_message_channel
                 FROM (
                     SELECT phone_number, created_at AS last_message_at, body AS last_message_body,
                            direction AS last_message_direction,
                            delivery_status AS last_message_delivery_status,
-                           delivery_error_message AS last_message_delivery_error_message
+                           delivery_error_message AS last_message_delivery_error_message,
+                           'SMS' AS last_message_channel
                     FROM sms_message
                     WHERE business_id = :businessId
                     UNION ALL
@@ -75,10 +79,20 @@ public interface SmsMessageRepository extends JpaRepository<SmsMessage, Long> {
                            '📧 Sent a follow-up email' AS last_message_body,
                            'OUTBOUND' AS last_message_direction,
                            NULL AS last_message_delivery_status,
-                           NULL AS last_message_delivery_error_message
+                           NULL AS last_message_delivery_error_message,
+                           'EMAIL' AS last_message_channel
                     FROM winback_email_send wes
                     JOIN sms_message sm ON sm.id = wes.sms_message_id
                     WHERE wes.business_id = :businessId AND wes.state = 'SENT'
+                    UNION ALL
+                    SELECT thread_key AS phone_number, created_at AS last_message_at,
+                           CASE WHEN subject = '' THEN left(body_text, 160) ELSE subject END AS last_message_body,
+                           CASE WHEN direction = 'IN' THEN 'INBOUND' ELSE 'OUTBOUND' END AS last_message_direction,
+                           CASE WHEN status = 'FAILED' THEN 'failed' END AS last_message_delivery_status,
+                           error AS last_message_delivery_error_message,
+                           'EMAIL' AS last_message_channel
+                    FROM email_message
+                    WHERE business_id = :businessId
                 ) combined
                 ORDER BY phone_number, last_message_at DESC
             """;
@@ -91,13 +105,19 @@ public interface SmsMessageRepository extends JpaRepository<SmsMessage, Long> {
                    COALESCE(unread.unread_count, 0) AS unreadCount,
                    latest.last_message_delivery_status AS lastMessageDeliveryStatus,
                    latest.last_message_delivery_error_message AS lastMessageDeliveryErrorMessage,
-                   COALESCE(negative.has_negative_feedback, false) AS hasNegativeFeedback
+                   COALESCE(negative.has_negative_feedback, false) AS hasNegativeFeedback,
+                   latest.last_message_channel AS lastMessageChannel
             FROM (""" + LATEST_ACTIVITY_SQL + """
             ) latest
             LEFT JOIN (
                 SELECT phone_number, COUNT(*) AS unread_count
-                FROM sms_message
-                WHERE business_id = :businessId AND direction = 'INBOUND' AND read_at IS NULL
+                FROM (
+                    SELECT phone_number FROM sms_message
+                    WHERE business_id = :businessId AND direction = 'INBOUND' AND read_at IS NULL
+                    UNION ALL
+                    SELECT thread_key FROM email_message
+                    WHERE business_id = :businessId AND direction = 'IN' AND read_at IS NULL
+                ) u
                 GROUP BY phone_number
             ) unread ON unread.phone_number = latest.phone_number
             LEFT JOIN (
@@ -119,13 +139,19 @@ public interface SmsMessageRepository extends JpaRepository<SmsMessage, Long> {
                    COALESCE(unread.unread_count, 0) AS unreadCount,
                    latest.last_message_delivery_status AS lastMessageDeliveryStatus,
                    latest.last_message_delivery_error_message AS lastMessageDeliveryErrorMessage,
-                   COALESCE(negative.has_negative_feedback, false) AS hasNegativeFeedback
+                   COALESCE(negative.has_negative_feedback, false) AS hasNegativeFeedback,
+                   latest.last_message_channel AS lastMessageChannel
             FROM (""" + LATEST_ACTIVITY_SQL + """
             ) latest
             LEFT JOIN (
                 SELECT phone_number, COUNT(*) AS unread_count
-                FROM sms_message
-                WHERE business_id = :businessId AND direction = 'INBOUND' AND read_at IS NULL
+                FROM (
+                    SELECT phone_number FROM sms_message
+                    WHERE business_id = :businessId AND direction = 'INBOUND' AND read_at IS NULL
+                    UNION ALL
+                    SELECT thread_key FROM email_message
+                    WHERE business_id = :businessId AND direction = 'IN' AND read_at IS NULL
+                ) u
                 GROUP BY phone_number
             ) unread ON unread.phone_number = latest.phone_number
             LEFT JOIN (
@@ -154,18 +180,24 @@ public interface SmsMessageRepository extends JpaRepository<SmsMessage, Long> {
                    COALESCE(unread.unread_count, 0) AS unreadCount,
                    latest.last_message_delivery_status AS lastMessageDeliveryStatus,
                    latest.last_message_delivery_error_message AS lastMessageDeliveryErrorMessage,
-                   COALESCE(negative.has_negative_feedback, false) AS hasNegativeFeedback
+                   COALESCE(negative.has_negative_feedback, false) AS hasNegativeFeedback,
+                   latest.last_message_channel AS lastMessageChannel
             FROM (
                 SELECT phone_number, last_message_at, last_message_body, last_message_direction,
-                       last_message_delivery_status, last_message_delivery_error_message
+                       last_message_delivery_status, last_message_delivery_error_message, last_message_channel
                 FROM (""" + LATEST_ACTIVITY_SQL + """
                 ) all_phones
                 WHERE phone_number = :phoneNumber
             ) latest
             LEFT JOIN (
                 SELECT phone_number, COUNT(*) AS unread_count
-                FROM sms_message
-                WHERE business_id = :businessId AND direction = 'INBOUND' AND read_at IS NULL AND phone_number = :phoneNumber
+                FROM (
+                    SELECT phone_number FROM sms_message
+                    WHERE business_id = :businessId AND direction = 'INBOUND' AND read_at IS NULL AND phone_number = :phoneNumber
+                    UNION ALL
+                    SELECT thread_key FROM email_message
+                    WHERE business_id = :businessId AND direction = 'IN' AND read_at IS NULL AND thread_key = :phoneNumber
+                ) u
                 GROUP BY phone_number
             ) unread ON unread.phone_number = latest.phone_number
             LEFT JOIN (

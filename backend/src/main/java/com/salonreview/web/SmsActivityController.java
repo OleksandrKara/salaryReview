@@ -71,6 +71,15 @@ public class SmsActivityController {
         this.intakeStatus = intakeStatus;
     }
 
+    private com.salonreview.email.EmailStore emailStore;
+    private com.salonreview.email.EmailDirectory emailDirectory;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setEmail(com.salonreview.email.EmailStore store, com.salonreview.email.EmailDirectory directory) {
+        this.emailStore = store;
+        this.emailDirectory = directory;
+    }
+
     private Map<Long, com.salonreview.intake.IntakeSmsStatus.Chip> intakeChips(List<SmsMessage> messages) {
         return intakeStatus == null ? Map.of() : intakeStatus.forMessages(currentBusinessContext.id(), messages);
     }
@@ -132,7 +141,7 @@ public class SmsActivityController {
                                    boolean vip, Integer visitCount, boolean blocked, boolean optedOut,
                                    boolean clickedGoogleReview, boolean clickedYelpReview,
                                    boolean clickedFeedbackForm, boolean flaggedAsSpam,
-                                   List<String> nameAlternates) {}
+                                   List<String> nameAlternates, String lastMessageChannel) {}
 
     public record ReplyRequest(String phoneNumber, String body) {}
 
@@ -261,7 +270,19 @@ public class SmsActivityController {
      * batch (never one query per row — see the field-level batch-lookup doc comments below). */
     private List<ConversationDto> enrich(List<ConversationSummaryProjection> summaries) {
         List<String> phoneNumbers = summaries.stream().map(ConversationSummaryProjection::getPhoneNumber).toList();
-        Map<String, MarketingContactsService.ContactNameInfo> names = contactsService.resolveDisplayNames(phoneNumbers);
+        // Email-only conversations are keyed "email:..." and must stay out of the Square/phone name lookup.
+        List<String> emailKeys = phoneNumbers.stream().filter(PhoneNumbers::isEmailKey).toList();
+        Map<String, MarketingContactsService.ContactNameInfo> names = new java.util.HashMap<>(contactsService
+                .resolveDisplayNames(phoneNumbers.stream().filter(k -> !PhoneNumbers.isEmailKey(k)).toList()));
+        Set<String> suppressedKeys = new java.util.HashSet<>();
+        if (!emailKeys.isEmpty() && emailDirectory != null) {
+            long businessId = currentBusinessContext.id();
+            emailDirectory.names(businessId, emailKeys).forEach((key, name) -> names.put(key,
+                    new MarketingContactsService.ContactNameInfo(name, null, false, null, false, null)));
+            emailStore.suppressedAmong(businessId, emailKeys.stream()
+                            .map(k -> k.substring(PhoneNumbers.EMAIL_PREFIX.length())).toList())
+                    .forEach(a -> suppressedKeys.add(PhoneNumbers.EMAIL_PREFIX + a));
+        }
         // One batch lookup for the whole page, not one query per row — see
         // BlockedNumberRepository#findByPhoneNumberIn's own doc comment. Keyed to source (not just
         // a Set<String>) so the list can distinguish a manager's manual block from an automatic
@@ -286,7 +307,8 @@ public class SmsActivityController {
         // on the individual message bubble; this is just the at-a-glance list-row version.
         Set<String> flaggedAsSpam = service.phoneNumbersFlaggedAsSpam(currentBusinessContext.id(), phoneNumbers);
         return summaries.stream()
-                .map(p -> toConversationDto(p, names.get(p.getPhoneNumber()), blockedSources.containsKey(p.getPhoneNumber()),
+                .map(p -> toConversationDto(p, names.get(p.getPhoneNumber()),
+                        blockedSources.containsKey(p.getPhoneNumber()) || suppressedKeys.contains(p.getPhoneNumber()),
                         BlockedNumber.SOURCE_STOP_REQUEST.equals(blockedSources.get(p.getPhoneNumber())),
                         clickedGoogleReview.contains(p.getPhoneNumber()), clickedYelpReview.contains(p.getPhoneNumber()),
                         clickedFeedbackForm.contains(p.getPhoneNumber()),
@@ -346,6 +368,12 @@ public class SmsActivityController {
     @PostMapping("/conversations/{phoneNumber}/block")
     public void blockNumber(@PathVariable String phoneNumber) {
         String normalized = PhoneNumbers.normalize(phoneNumber);
+        if (PhoneNumbers.isEmailKey(normalized)) {
+            emailStore.suppress(currentBusinessContext.id(), normalized.substring(PhoneNumbers.EMAIL_PREFIX.length()),
+                    "blocked by staff");
+            events.broadcast(normalized);
+            return;
+        }
         blockedNumberRepository.save(BlockedNumber.builder().phoneNumber(normalized).build());
         events.broadcast(normalized);
     }
@@ -353,6 +381,11 @@ public class SmsActivityController {
     @DeleteMapping("/conversations/{phoneNumber}/block")
     public void unblockNumber(@PathVariable String phoneNumber) {
         String normalized = PhoneNumbers.normalize(phoneNumber);
+        if (PhoneNumbers.isEmailKey(normalized)) {
+            emailStore.unsuppress(currentBusinessContext.id(), normalized.substring(PhoneNumbers.EMAIL_PREFIX.length()));
+            events.broadcast(normalized);
+            return;
+        }
         blockedNumberRepository.deleteById(normalized);
         events.broadcast(normalized);
     }
@@ -365,7 +398,7 @@ public class SmsActivityController {
      * {@code null} return value would produce and which breaks a caller doing {@code res.json()}. */
     @GetMapping("/conversations/{phoneNumber}/contact")
     public Optional<MarketingContactDto.Contact> contact(@PathVariable String phoneNumber) {
-        return contactsService.contactByPhone(phoneNumber);
+        return PhoneNumbers.isEmailKey(phoneNumber) ? Optional.empty() : contactsService.contactByPhone(phoneNumber);
     }
 
     /** AI-drafted reply suggestion ("Generate" button in the manager conversation view) — see
@@ -448,6 +481,7 @@ public class SmsActivityController {
                 nameInfo != null && nameInfo.vip(),
                 nameInfo == null ? null : nameInfo.visitCount(),
                 blocked, optedOut, clickedGoogleReview, clickedYelpReview, clickedFeedbackForm, flaggedAsSpam,
-                nameInfo == null || nameInfo.alternateNames() == null ? List.of() : nameInfo.alternateNames());
+                nameInfo == null || nameInfo.alternateNames() == null ? List.of() : nameInfo.alternateNames(),
+                p.getLastMessageChannel() == null ? "SMS" : p.getLastMessageChannel());
     }
 }

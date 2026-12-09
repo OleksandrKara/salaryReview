@@ -15,6 +15,14 @@ public final class PhoneNumbers {
     private PhoneNumbers() {
     }
 
+    /** Conversation key of a client who has no phone: {@code email:<address>}. Such a key sits wherever a phone number does
+     * in the Messages inbox, so both methods below must leave it alone (an address may well contain ten digits). */
+    public static final String EMAIL_PREFIX = "email:";
+
+    public static boolean isEmailKey(String key) {
+        return key != null && key.regionMatches(true, 0, EMAIL_PREFIX, 0, EMAIL_PREFIX.length());
+    }
+
     /** Never null; returns the input trimmed (only) if it doesn't look like a plausible 10/11-
      * digit US number, rather than mangling something unexpected (e.g. a short code, or a genuine
      * already-correct international number). */
@@ -25,6 +33,9 @@ public final class PhoneNumbers {
         String trimmed = raw.trim();
         if (trimmed.isEmpty()) {
             return trimmed;
+        }
+        if (isEmailKey(trimmed)) {
+            return trimmed.toLowerCase(java.util.Locale.ROOT);
         }
         String digits = trimmed.replaceAll("[^0-9]", "");
         if (digits.length() == 10) {
@@ -42,7 +53,7 @@ public final class PhoneNumbers {
      * is unreliable. Empty for anything with fewer than 10 digits, so it never accidentally
      * matches on short/empty input. */
     public static String last10Digits(String raw) {
-        if (raw == null) {
+        if (raw == null || isEmailKey(raw)) {
             return "";
         }
         String digits = raw.replaceAll("[^0-9]", "");
