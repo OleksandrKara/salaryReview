@@ -1402,6 +1402,15 @@ public class LeadFollowUpService {
     }
 
     /** Stored HTML of one email sent to this lead (checked against the lead's customer id or email). */
+    /** A file of one of this person's own emails (the same set the card lists). */
+    public java.util.Optional<com.salonreview.attachment.AttachmentFile> emailAttachment(long leadId, long attachmentId) {
+        LeadView lead = find(leadId);
+        boolean theirs = new com.salonreview.email.EmailStore(jdbc).forPerson(business.id(), lead.phoneNumber(), emailsOf(lead))
+                .stream().anyMatch(e -> e.attachments().stream().anyMatch(a -> a.id() == attachmentId));
+        return theirs ? new com.salonreview.attachment.AttachmentStore(jdbc).open(business.id(), attachmentId)
+                : java.util.Optional.empty();
+    }
+
     public String emailHtml(long leadId, long emailId) {
         LeadView lead = find(leadId);
         if (emailId < 0) return campaignEmailHtml(lead, -emailId);

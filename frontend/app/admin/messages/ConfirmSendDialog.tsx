@@ -5,12 +5,16 @@ import { createPortal } from 'react-dom';
 import { t } from '../../lib/i18n';
 import type { Language } from '../../lib/types';
 import EmailPreview from './EmailPreview';
+import { StagedFiles } from '../../components/Attachments';
 import { CONFIRM_ARM_MS, confirmArmed, maskedPhone } from './confirmSend';
 
 const CLOSE_DISTANCE = 90;
 const FOCUSABLE = 'button:not([disabled]), [tabindex="0"]';
 
-export default function ConfirmSendDialog({ language, recipientName, phone, channel, body, photoCount, sending, email, onConfirm, onCancel }: {
+export default function ConfirmSendDialog({ language, recipientName, phone, channel, body, photoCount, sending, email, files = [], progress = null, onConfirm, onCancel }: {
+  /** Email attachments, and how far their upload is while sending (0 to 1). */
+  files?: File[];
+  progress?: number | null;
   language: Language | null;
   recipientName: string | null;
   phone: string;
@@ -102,6 +106,12 @@ export default function ConfirmSendDialog({ language, recipientName, phone, chan
               className="whitespace-pre-wrap break-words rounded-xl bg-sky-50 px-3 py-2 text-base text-zinc-900 ring-1 ring-sky-100 sm:text-sm">
               {body || t(language, 'confirmSendPhotoOnly')}
             </p>
+          )}
+          {files.length > 0 && (
+            <div data-testid="confirm-send-files" className="mt-2">
+              <p className="mb-1 text-sm font-medium text-zinc-700">Attachments: {files.length}</p>
+              <StagedFiles files={files} progress={sending ? progress : null} />
+            </div>
           )}
           {photoCount > 0 && (
             <p className="mt-2 text-sm text-zinc-600">{t(language, 'confirmSendPhotos')}: {photoCount}</p>

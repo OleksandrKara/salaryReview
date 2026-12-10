@@ -1,8 +1,8 @@
 package com.salonreview.sms;
 
-import com.salonreview.domain.SmsMessageMedia;
+import com.salonreview.domain.MessageAttachment;
 import com.salonreview.domain.TwilioSmsConfig;
-import com.salonreview.repo.SmsMessageMediaRepository;
+import com.salonreview.repo.MessageAttachmentRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * MMS photo attachments — storage (BYTEA, see V69/{@link SmsMessageMedia}) and inbound-webhook
+ * MMS photo attachments — storage (BYTEA, see V69/{@link MessageAttachment}) and inbound-webhook
  * ingestion. Outbound attachments are stored by {@link TwilioSmsService#sendManualWithMedia} using
  * the same {@link #store} method, ahead of the actual Twilio send — the reserve-then-finalize
  * pattern needs each media row's public URL to exist before Twilio can be asked to fetch it (same
@@ -27,12 +27,12 @@ public class SmsMediaService {
 
     private static final Logger log = LoggerFactory.getLogger(SmsMediaService.class);
 
-    private final SmsMessageMediaRepository repository;
+    private final MessageAttachmentRepository repository;
     private final TwilioSmsConfigService configService;
     private final TwilioSmsClient client;
     private final String publicBaseUrl;
 
-    public SmsMediaService(SmsMessageMediaRepository repository, TwilioSmsConfigService configService,
+    public SmsMediaService(MessageAttachmentRepository repository, TwilioSmsConfigService configService,
                            TwilioSmsClient client, @Value("${app.public-base-url}") String publicBaseUrl) {
         this.repository = repository;
         this.configService = configService;
@@ -54,8 +54,8 @@ public class SmsMediaService {
         throw new IllegalStateException("Could not generate a unique media access token after 20 attempts");
     }
 
-    public SmsMessageMedia store(Long smsMessageId, String contentType, byte[] fileData) {
-        return repository.save(SmsMessageMedia.builder()
+    public MessageAttachment store(Long smsMessageId, String contentType, byte[] fileData) {
+        return repository.save(MessageAttachment.builder()
                 .smsMessageId(smsMessageId)
                 .contentType(contentType == null || contentType.isBlank() ? "application/octet-stream" : contentType)
                 .fileData(fileData)
@@ -63,11 +63,12 @@ public class SmsMediaService {
                 .build());
     }
 
-    public Optional<SmsMessageMedia> get(String accessToken) {
-        return repository.findByAccessToken(accessToken);
+    public Optional<MessageAttachment> get(String accessToken) {
+        // Email files live in the same table and must never be reachable without a session.
+        return repository.findByAccessToken(accessToken).filter(m -> m.getSmsMessageId() != null);
     }
 
-    public String publicUrl(SmsMessageMedia media) {
+    public String publicUrl(MessageAttachment media) {
         return publicBaseUrl + "/api/public/sms-media/" + media.getAccessToken();
     }
 
@@ -78,7 +79,7 @@ public class SmsMediaService {
             return Map.of();
         }
         Map<Long, List<MediaInfo>> result = new LinkedHashMap<>();
-        for (SmsMessageMedia m : repository.findBySmsMessageIdIn(smsMessageIds)) {
+        for (MessageAttachment m : repository.findBySmsMessageIdIn(smsMessageIds)) {
             result.computeIfAbsent(m.getSmsMessageId(), k -> new ArrayList<>()).add(new MediaInfo(publicUrl(m), m.getContentType()));
         }
         return result;
@@ -89,15 +90,15 @@ public class SmsMediaService {
      * fetch doesn't lose the others, and nothing here ever throws back into the caller (see
      * {@code TwilioInboundSmsController}, which already logs the message row unconditionally
      * before this runs — a photo that fails to download still leaves the text/thread intact). */
-    public List<SmsMessageMedia> ingestInboundMedia(long smsMessageId, Map<String, String> params) {
+    public List<MessageAttachment> ingestInboundMedia(long smsMessageId, Map<String, String> params) {
         return ingestInboundMedia(null, smsMessageId, params);
     }
 
     /** Same, with the Twilio credentials of the business the text was sent to (2026-10-05: AK PMU
      * asks clients for photos in its consultation confirmation; its number may not always share
      * the legacy business's Twilio account). {@code businessId} null = legacy business. */
-    public List<SmsMessageMedia> ingestInboundMedia(Long businessId, long smsMessageId, Map<String, String> params) {
-        List<SmsMessageMedia> stored = new java.util.ArrayList<>();
+    public List<MessageAttachment> ingestInboundMedia(Long businessId, long smsMessageId, Map<String, String> params) {
+        List<MessageAttachment> stored = new java.util.ArrayList<>();
         int numMedia = parseNumMedia(params.get("NumMedia"));
         if (numMedia == 0) {
             return stored;

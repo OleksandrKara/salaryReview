@@ -1,6 +1,6 @@
 package com.salonreview.sms;
 
-import com.salonreview.domain.SmsMessageMedia;
+import com.salonreview.domain.MessageAttachment;
 
 import com.salonreview.config.CurrentBusinessContext;
 import com.salonreview.config.TwilioInboundProperties;
@@ -177,7 +177,7 @@ public class TwilioInboundSmsController {
 
         // MMS photos, if any — see SmsMediaService's own doc for why this is best-effort and
         // never blocks the rest of this handler (the text/thread above is already durable).
-        List<SmsMessageMedia> media = mediaService.ingestInboundMedia(businessId, logged.getId(), params);
+        List<MessageAttachment> media = mediaService.ingestInboundMedia(businessId, logged.getId(), params);
         int attachmentCount = SmsMediaService.attachmentCount(params);
 
         // An Apple tapback-over-SMS reaction (e.g. `Loved "..."`) still lands here as an ordinary

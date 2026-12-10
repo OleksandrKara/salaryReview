@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../../lib/api';
 import type { EmailComposer as Composer, EmailPreviewResult, EmailTemplateField } from '../../lib/types';
-import type { EmailDraft } from './EmailComposer';
+import type { Attaching, EmailDraft } from './EmailComposer';
+import { AttachButton, StagedFiles } from '../../components/Attachments';
 import { EMAIL_INPUT, TemplateSelect } from './EmailComposer';
 import EmailPreview from './EmailPreview';
 
@@ -13,7 +14,8 @@ const PREVIEW_DELAY_MS = 350;
 export interface TemplateLetter { subject: string; html: string }
 
 /** Writing from a designed template: a window of its own, so the letter has room to be read. */
-export default function EmailTemplatePanel({ conversationKey, composer, draft, sending, error, onChange, onSend }: {
+export default function EmailTemplatePanel({ conversationKey, composer, draft, sending, error, attaching, onChange, onSend }: {
+  attaching: Attaching;
   conversationKey: string;
   composer: Composer;
   draft: EmailDraft;
@@ -133,6 +135,11 @@ export default function EmailTemplatePanel({ conversationKey, composer, draft, s
               </div>
             </fieldset>
           )}
+          <div className="flex min-w-0 flex-col items-start gap-2">
+            <AttachButton onPick={attaching.add} />
+            <StagedFiles files={attaching.files} onRemove={attaching.remove} />
+            {attaching.error && <p role="alert" data-testid="email-attach-error" className="break-words text-sm font-medium text-red-700">{attaching.error}</p>}
+          </div>
           {data?.warning && <p data-testid="email-template-warning" className="break-words rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{data.warning}</p>}
           {answer?.error && fresh && <p role="alert" className="break-words text-sm text-red-700">{answer.error}</p>}
         </div>

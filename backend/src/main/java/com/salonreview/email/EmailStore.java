@@ -1,6 +1,7 @@
 package com.salonreview.email;
 
 import com.salonreview.util.PhoneNumbers;
+import com.salonreview.attachment.AttachmentStore;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Component;
@@ -16,7 +17,7 @@ public class EmailStore {
 
     public record Email(long id, String direction, String from, String to, String subject, String body, String status,
                         String error, Instant at, Instant readAt, String messageId, String references, String threadKey,
-                        String templateKey) {
+                        String templateKey, String quoted, boolean hasHtml, List<AttachmentStore.Meta> attachments) {
     }
 
     private static final RowMapper<Email> MAPPER = (rs, i) -> new Email(rs.getLong("id"), rs.getString("direction"),
@@ -24,28 +25,37 @@ public class EmailStore {
             rs.getString("status"), rs.getString("error"), rs.getTimestamp("created_at").toInstant(),
             rs.getTimestamp("read_at") == null ? null : rs.getTimestamp("read_at").toInstant(),
             rs.getString("message_id"), rs.getString("references"), rs.getString("thread_key"),
-            rs.getString("template_key"));
+            rs.getString("template_key"), rs.getString("quoted_text"), rs.getString("html_body") != null, List.of());
 
     private final JdbcTemplate jdbc;
+    private final AttachmentStore attachments;
 
     public EmailStore(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+        this.attachments = new AttachmentStore(jdbc);
     }
 
     public List<Email> thread(long businessId, String key) {
-        return jdbc.query("SELECT * FROM email_message WHERE business_id = ? AND thread_key = ? ORDER BY created_at, id",
-                MAPPER, businessId, key);
+        return withAttachments(jdbc.query("SELECT * FROM email_message WHERE business_id = ? AND thread_key = ? ORDER BY created_at, id",
+                MAPPER, businessId, key));
+    }
+
+    private List<Email> withAttachments(List<Email> emails) {
+        var files = attachments.ofEmails(emails.stream().map(Email::id).toList());
+        return emails.stream().map(e -> !files.containsKey(e.id()) ? e : new Email(e.id(), e.direction(), e.from(), e.to(),
+                e.subject(), e.body(), e.status(), e.error(), e.at(), e.readAt(), e.messageId(), e.references(), e.threadKey(),
+                e.templateKey(), e.quoted(), e.hasHtml(), files.get(e.id()))).toList();
     }
 
     /** Emails of one client for the CRM card: by phone conversation or by any of their addresses. */
     public List<Email> forPerson(long businessId, String phone, List<String> addresses) {
         String key = PhoneNumbers.last10Digits(phone).isEmpty() ? "" : PhoneNumbers.normalize(phone);
         String[] mails = addresses.toArray(new String[0]);
-        return jdbc.query("""
+        return withAttachments(jdbc.query("""
                 SELECT * FROM email_message WHERE business_id = ? AND (thread_key = ?
                     OR lower(CASE WHEN direction = 'IN' THEN from_address ELSE to_address END) = ANY(?::text[]))
                 ORDER BY created_at DESC LIMIT 100
-                """, MAPPER, businessId, key, mails);
+                """, MAPPER, businessId, key, mails));
     }
 
     public Optional<String> html(long businessId, String key, long id) {

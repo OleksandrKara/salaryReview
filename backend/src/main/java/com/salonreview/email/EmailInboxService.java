@@ -1,5 +1,6 @@
 package com.salonreview.email;
 
+import com.salonreview.attachment.AttachmentStore;
 import com.salonreview.sms.SmsEventBroadcaster;
 import com.salonreview.telegram.TelegramNotificationService;
 import com.salonreview.util.PhoneNumbers;
@@ -8,6 +9,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -44,11 +47,14 @@ public class EmailInboxService {
     private final SmsEventBroadcaster events;
     private final TelegramNotificationService telegram;
     private final JdbcTemplate jdbc;
+    private final TransactionTemplate tx;
     private final String publicBaseUrl;
 
     public EmailInboxService(EmailConnectionService connections, EmailStore store, EmailDirectory directory,
                              MailGateway gateway, SmsEventBroadcaster events, TelegramNotificationService telegram,
-                             JdbcTemplate jdbc, @Value("${app.public-base-url}") String publicBaseUrl) {
+                             JdbcTemplate jdbc, PlatformTransactionManager transactions,
+                             @Value("${app.public-base-url}") String publicBaseUrl) {
+        this.tx = new TransactionTemplate(transactions);
         this.connections = connections;
         this.store = store;
         this.directory = directory;
@@ -108,15 +114,24 @@ public class EmailInboxService {
         if (key == null) return false;
         String phone = PhoneNumbers.isEmailKey(key) ? null : key;
         // Automatic replies are shown but never counted as unread or announced.
-        int added = jdbc.update("""
-                INSERT INTO email_message (business_id, direction, from_address, to_address, subject, body_text, message_id,
-                    in_reply_to, "references", thread_key, phone_number, status, read_at, telegram_alerted_at, created_at)
-                VALUES (?, 'IN', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECEIVED', ?, ?, ?)
-                ON CONFLICT (business_id, message_id) WHERE direction = 'IN' DO NOTHING
-                """, businessId, m.from(), box.fromAddress(), m.subject(), m.body(), messageId, m.inReplyTo(), m.references(),
-                key, phone, m.automatic() ? Timestamp.from(Instant.now()) : null,
-                m.automatic() ? Timestamp.from(Instant.now()) : null, Timestamp.from(Instant.now()));
-        if (added == 0) return false;
+        Timestamp seen = m.automatic() ? Timestamp.from(Instant.now()) : null;
+        // The row and its files together: the Message-ID would otherwise keep a half-saved letter from being retried.
+        Boolean added = tx.execute(status -> {
+            List<Long> id = jdbc.queryForList("""
+                    INSERT INTO email_message (business_id, direction, from_address, to_address, subject, body_text, message_id,
+                        in_reply_to, "references", thread_key, phone_number, status, read_at, telegram_alerted_at, created_at,
+                        quoted_text, html_body)
+                    VALUES (?, 'IN', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECEIVED', ?, ?, ?, ?, ?)
+                    ON CONFLICT (business_id, message_id) WHERE direction = 'IN' DO NOTHING
+                    RETURNING id
+                    """, Long.class, businessId, m.from(), box.fromAddress(), m.subject(), m.body(), messageId, m.inReplyTo(),
+                    m.references(), key, phone, seen, seen, Timestamp.from(Instant.now()), m.quoted(), m.html());
+            if (id.isEmpty()) return false;
+            AttachmentStore files = new AttachmentStore(jdbc);
+            m.files().forEach(f -> files.addToEmail(id.get(0), f));
+            return true;
+        });
+        if (!Boolean.TRUE.equals(added)) return false;
         if (OPT_OUT.matcher(m.body()).find()) store.suppress(businessId, m.from(), "the client asked to stop");
         events.broadcast(key);
         return true;
@@ -162,21 +177,24 @@ public class EmailInboxService {
         }, businessId, (Object) ids);
     }
 
-    private record Pending(long id, String key, String from, String subject, String body) {
+    private record Pending(long id, String key, String from, String subject, String body, int files) {
     }
 
     /** Tells the team about new replies, retrying for a day until Telegram confirms. */
     void alert(long businessId) {
-        List<Pending> pending = jdbc.query("SELECT id, thread_key, from_address, subject, body_text FROM email_message "
+        List<Pending> pending = jdbc.query("SELECT id, thread_key, from_address, subject, body_text, "
+                        + "(SELECT count(*) FROM sms_message_media a WHERE a.email_message_id = email_message.id) FROM email_message "
                         + "WHERE business_id = ? AND direction = 'IN' AND telegram_alerted_at IS NULL "
                         + "AND created_at > now() - interval '24 hours' ORDER BY id LIMIT 20",
-                (rs, i) -> new Pending(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5)),
+                (rs, i) -> new Pending(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getInt(6)),
                 businessId);
         for (Pending p : pending) {
             String name = directory.byAddress(businessId, p.from()).map(EmailDirectory.Person::name).orElse(null);
             String snippet = p.body().length() > 600 ? p.body().substring(0, 600) + "…" : p.body();
             String text = "📧 New email from " + (name == null ? p.from() : name + " (" + p.from() + ")")
-                    + "\nSubject: " + p.subject() + "\n\n" + snippet + "\n\nOpen: " + publicBaseUrl
+                    + "\nSubject: " + p.subject() + "\n\n" + snippet
+                    + (p.files() == 0 ? "" : "\n\n📎 " + p.files() + (p.files() == 1 ? " file" : " files"))
+                    + "\n\nOpen: " + publicBaseUrl
                     + "/admin/messages?phone=" + URLEncoder.encode(p.key(), StandardCharsets.UTF_8) + "&business=" + businessId;
             if (telegram.sendPlainText(businessId, text)) {
                 jdbc.update("UPDATE email_message SET telegram_alerted_at = now() WHERE id = ?", p.id());

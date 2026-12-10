@@ -1,6 +1,6 @@
 package com.salonreview.sms;
 
-import com.salonreview.domain.SmsMessageMedia;
+import com.salonreview.domain.MessageAttachment;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,7 +31,7 @@ class SmsMediaControllerTest {
     @Test
     @DisplayName("GET /api/public/sms-media/{token} serves the stored bytes with the stored content type")
     void servesStoredBytes() throws Exception {
-        SmsMessageMedia media = SmsMessageMedia.builder().id(1L).smsMessageId(9L)
+        MessageAttachment media = MessageAttachment.builder().id(1L).smsMessageId(9L)
                 .contentType("image/jpeg").fileData(new byte[]{1, 2, 3}).accessToken("abc12").build();
         when(mediaService.get("abc12")).thenReturn(Optional.of(media));
 

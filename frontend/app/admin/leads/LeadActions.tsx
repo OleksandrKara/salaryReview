@@ -12,7 +12,7 @@ export interface LeadActionHandlers {
   onSpam: () => void;
 }
 
-const base = 'inline-flex h-9 min-w-0 items-center justify-center whitespace-nowrap rounded-md px-2 text-center text-xs font-medium leading-none disabled:opacity-40';
+const base = 'inline-flex h-10 sm:h-9 min-w-0 items-center justify-center whitespace-nowrap rounded-md px-2 text-center text-xs font-medium leading-none disabled:opacity-40';
 const quiet = `${base} ring-1 ring-zinc-300 text-zinc-800 hover:bg-zinc-100`;
 const faint = `${base} text-zinc-600 ring-1 ring-zinc-200 hover:bg-zinc-100`;
 

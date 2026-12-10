@@ -89,6 +89,14 @@ public class GmailClient {
                 .POST(HttpRequest.BodyPublishers.ofString(body))).path("id").asText();
     }
 
+    /** Same as {@link #send} through the media upload endpoint, for messages with files. */
+    String upload(String serviceAccountJson, String mailbox, byte[] rfc822) throws IOException {
+        String token = accessToken(serviceAccountJson, mailbox, SEND_SCOPE);
+        return call(authorized(apiBase + "/upload/gmail/v1/users/me/messages/send?uploadType=media", token)
+                .header("Content-Type", "message/rfc822")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(rfc822)), Duration.ofSeconds(120)).path("id").asText();
+    }
+
     /** The Message-ID Gmail actually put on a sent message (it may replace ours); needs the read scope. */
     String messageIdHeader(String serviceAccountJson, String mailbox, String gmailId) throws IOException {
         String token = accessToken(serviceAccountJson, mailbox, READ_SCOPE);
@@ -127,8 +135,12 @@ public class GmailClient {
     }
 
     private JsonNode call(HttpRequest.Builder request) throws IOException {
+        return call(request, Duration.ofSeconds(30));
+    }
+
+    private JsonNode call(HttpRequest.Builder request, Duration timeout) throws IOException {
         try {
-            HttpResponse<String> res = http.send(request.timeout(Duration.ofSeconds(30)).build(),
+            HttpResponse<String> res = http.send(request.timeout(timeout).build(),
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (res.statusCode() / 100 != 2) {
                 JsonNode error = res.body().startsWith("{") ? json.readTree(res.body()) : json.createObjectNode();

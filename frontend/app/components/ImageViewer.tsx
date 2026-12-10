@@ -1,8 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { t } from '../../../lib/i18n';
-import type { Language } from '../../../lib/types';
+import { t } from '../lib/i18n';
+import type { Language } from '../lib/types';
 
 export type ViewerImage = { url: string; at: string; label: string };
 
