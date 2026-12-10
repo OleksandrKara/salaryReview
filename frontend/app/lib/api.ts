@@ -319,6 +319,25 @@ export const api = {
     proxyGet<{ html: string }>(`/api/owner/automations/activity/conversations/${encodeURIComponent(key)}/email/${id}/html`),
   sendEmail: (key: string, body: { to: string; subject: string; body?: string; template?: string; fields?: Record<string, string> }) =>
     proxyJson<EmailSendResult>(`/api/owner/automations/activity/conversations/${encodeURIComponent(key)}/email`, 'POST', body),
+  // Multipart, and XMLHttpRequest because fetch cannot report how much has been uploaded.
+  sendEmailWithFiles: (key: string, body: { to: string; subject: string; body?: string; template?: string; fields?: Record<string, string> },
+    files: File[], onProgress: (done: number) => void) => new Promise<EmailSendResult>((resolve, reject) => {
+    const form = new FormData();
+    form.append('request', JSON.stringify(body));
+    for (const file of files) form.append('files', file);
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api/owner/automations/activity/conversations/${encodeURIComponent(key)}/email`);
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    xhr.onerror = () => reject(new Error('The connection broke during the upload. Check the thread before sending again.'));
+    xhr.onload = () => {
+      let answer: unknown = null;
+      try { answer = JSON.parse(xhr.responseText); } catch { /* not JSON: nginx or a proxy error page */ }
+      if (xhr.status >= 200 && xhr.status < 300 && answer) resolve(answer as EmailSendResult);
+      else reject(new Error((answer as { message?: string } | null)?.message
+        ?? (xhr.status === 413 ? 'The files are too large to upload.' : `The email could not be sent (${xhr.status}).`)));
+    };
+    xhr.send(form);
+  }),
   updateEmailSettings: (body: EmailSettingsUpdate) => proxyJson<EmailSettings>(`/api/owner/settings/email`, 'PUT', body),
   testEmailConnection: () => proxyJson<EmailTestResult>(`/api/owner/settings/email/test`, 'POST', {}),
 

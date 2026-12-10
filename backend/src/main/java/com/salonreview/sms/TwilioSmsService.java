@@ -2,7 +2,7 @@ package com.salonreview.sms;
 
 import com.salonreview.domain.Business;
 import com.salonreview.domain.SmsMessage;
-import com.salonreview.domain.SmsMessageMedia;
+import com.salonreview.domain.MessageAttachment;
 import com.salonreview.domain.TwilioSmsConfig;
 import com.salonreview.repo.BlockedNumberRepository;
 import com.salonreview.repo.BusinessRepository;
@@ -253,7 +253,7 @@ public class TwilioSmsService {
         SmsMessage reserved = messageLogService.logOutbound(businessId, null, null, phoneNumber, safeBody, false, "pending", null, sentByUserId);
         List<String> mediaUrls = new ArrayList<>();
         for (MultipartFile file : files) {
-            SmsMessageMedia media = mediaService.store(reserved.getId(), file.getContentType(), file.getBytes());
+            MessageAttachment media = mediaService.store(reserved.getId(), file.getContentType(), file.getBytes());
             mediaUrls.add(mediaService.publicUrl(media));
         }
 

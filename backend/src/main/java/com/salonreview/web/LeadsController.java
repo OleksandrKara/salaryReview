@@ -174,6 +174,17 @@ public class LeadsController {
         return leads.emailHtml(id, emailId);
     }
 
+    @GetMapping("/{id}/attachments/{attachmentId}")
+    public ResponseEntity<byte[]> attachment(@PathVariable long id, @PathVariable long attachmentId,
+                                             @RequestParam(defaultValue = "false") boolean download,
+                                             @AuthenticationPrincipal AppUserPrincipal me) {
+        guard(id, me);
+        return leads.emailAttachment(id, attachmentId)
+                .map(f -> com.salonreview.attachment.AttachmentResponses.of(f, download,
+                        org.springframework.http.CacheControl.maxAge(java.time.Duration.ofHours(1)).cachePrivate()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
     @GetMapping("/recording/{touchId}")
     public ResponseEntity<org.springframework.core.io.Resource> recording(@PathVariable long touchId, @AuthenticationPrincipal AppUserPrincipal me) {
         if (academyOnly(me)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "not available");

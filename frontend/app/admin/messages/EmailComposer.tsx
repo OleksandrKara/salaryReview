@@ -1,6 +1,7 @@
 'use client';
 
 import type { EmailComposer as Composer } from '../../lib/types';
+import { AttachButton, StagedFiles } from '../../components/Attachments';
 
 export interface EmailDraft {
   to: string;
@@ -32,7 +33,15 @@ export function TemplateSelect({ composer, value, onChange }: { composer: Compos
   );
 }
 
-export default function EmailComposer({ composer, draft, sending, error, onChange, onSend }: {
+export interface Attaching {
+  files: File[];
+  error: string | null;
+  add: (files: File[]) => void;
+  remove: (index: number) => void;
+}
+
+export default function EmailComposer({ composer, draft, sending, error, attaching, onChange, onSend }: {
+  attaching: Attaching;
   composer: Composer;
   draft: EmailDraft;
   sending: boolean;
@@ -76,14 +85,22 @@ export default function EmailComposer({ composer, draft, sending, error, onChang
         onFocus={(e) => { const field = e.currentTarget; setTimeout(() => field.scrollIntoView({ block: 'nearest' }), 350); }}
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (ready && !sending) onSend(); } }}
       />
-      <div className="sticky -bottom-3 z-[1] -mx-3 -mb-3 flex shrink-0 items-center gap-2 bg-[var(--paper)] px-3 py-2">
-        <p className="min-w-0 flex-1 break-words text-xs text-zinc-400">
-          From {composer.from}{composer.signature ? ', signature is added below' : ''}
-        </p>
-        <button type="submit" data-testid="email-composer-send" disabled={!ready || sending}
-          className="min-h-11 shrink-0 rounded-full bg-sky-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-40">
-          Send email
-        </button>
+      <div className="sticky -bottom-3 z-[1] -mx-3 -mb-3 flex shrink-0 flex-col gap-1.5 bg-[var(--paper)] px-3 py-2">
+        {/* Inside the pinned bar, so what was just picked (or refused) is never hidden behind Send. */}
+        {attaching.files.length > 0 && (
+          <StagedFiles files={attaching.files} onRemove={attaching.remove} row />
+        )}
+        {attaching.error && <p role="alert" data-testid="email-attach-error" className="max-h-24 overflow-y-auto break-words rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">{attaching.error}</p>}
+        <div className="flex items-center gap-2">
+          <AttachButton onPick={attaching.add} />
+          <p className="line-clamp-2 min-w-0 flex-1 text-xs text-zinc-500 [overflow-wrap:anywhere]" title={`From ${composer.from}${composer.signature ? ', signature is added below' : ''}`}>
+            From {composer.from}{composer.signature ? ', signature is added below' : ''}
+          </p>
+          <button type="submit" data-testid="email-composer-send" disabled={!ready || sending}
+            className="min-h-11 shrink-0 rounded-full bg-sky-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-40">
+            Send email
+          </button>
+        </div>
       </div>
     </form>
   );

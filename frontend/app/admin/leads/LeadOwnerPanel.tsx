@@ -40,11 +40,11 @@ export default function LeadOwnerPanel({ leadId, language, version }: { leadId: 
         <span className={`rounded-full px-2.5 py-1 text-sm font-medium ${tone}`}>{name}</span>
         {o.kind === 'DEFAULT' && <span className="text-xs text-zinc-500">{t(language, 'ownerKindDEFAULT')}</span>}
         {!mine && (
-          <button type="button" disabled={busy} onClick={() => assign(card.meId)} className="rounded px-2 py-1 text-xs text-zinc-800 ring-1 ring-zinc-300 hover:bg-zinc-50">
+          <button type="button" disabled={busy} onClick={() => assign(card.meId)} className="min-h-10 rounded px-2 py-1 text-xs sm:min-h-0 text-zinc-800 ring-1 ring-zinc-300 hover:bg-zinc-50">
             {t(language, 'ownerAssignMe')}
           </button>
         )}
-        <button type="button" disabled={busy} onClick={() => setChanging(!changing)} aria-expanded={changing} className="rounded px-2 py-1 text-xs text-zinc-600 hover:bg-zinc-100">
+        <button type="button" disabled={busy} onClick={() => setChanging(!changing)} aria-expanded={changing} className="min-h-10 rounded px-2 py-1 text-xs sm:min-h-0 text-zinc-600 hover:bg-zinc-100">
           {t(language, 'ownerChange')}
         </button>
       </div>

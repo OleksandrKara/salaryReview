@@ -1,5 +1,8 @@
 package com.salonreview.email;
 
+import com.salonreview.attachment.AttachmentFile;
+import com.salonreview.attachment.AttachmentPolicy;
+import com.salonreview.attachment.AttachmentStore;
 import com.salonreview.repo.BlockedNumberRepository;
 import com.salonreview.sms.SmsEventBroadcaster;
 import com.salonreview.util.PhoneNumbers;
@@ -107,6 +110,16 @@ public class EmailService {
     }
 
     public SendResult send(long businessId, String rawKey, SendRequest request, Long userId) {
+        return send(businessId, rawKey, request, List.of(), userId);
+    }
+
+    public SendResult send(long businessId, String rawKey, SendRequest request, List<AttachmentFile> attached, Long userId) {
+        List<AttachmentFile> files = attached.stream().map(f -> {
+            String name = AttachmentPolicy.cleanName(f.name());
+            return new AttachmentFile(name, AttachmentPolicy.contentType(f.contentType(), name), f.data());
+        }).toList();
+        String refused = AttachmentPolicy.problem(files);
+        if (refused != null) throw bad(refused);
         String key = requireKey(rawKey);
         Mailbox box = connections.mailbox(businessId).orElse(null);
         if (box == null || !box.sendingEnabled() || !box.canSend()) throw bad("Email sending is turned off for this business");
@@ -152,24 +165,33 @@ public class EmailService {
         // Count, duplicate check and the SENDING row happen under one lock, so two clicks or two replicas cannot both pass.
         Long id = tx.execute(status -> {
             jdbc.query("SELECT pg_advisory_xact_lock(hashtext(?))", rs -> null, "email-send:" + businessId);
-            Integer same = jdbc.queryForObject("SELECT count(*) FROM email_message WHERE business_id = ? AND direction = 'OUT' "
+            List<Long> same = jdbc.queryForList("SELECT id FROM email_message WHERE business_id = ? AND direction = 'OUT' "
                             + "AND lower(to_address) = ? AND subject IN (?, ?) AND body_text = ? AND status IN ('SENDING', 'SENT') "
-                            + "AND created_at > now() - interval '5 minutes'", Integer.class, businessId, to, bare(subject), reply(subject), body);
-            if (same != null && same > 0) throw bad("The same email was just sent to this address");
+                            + "AND created_at > now() - interval '5 minutes'", Long.class, businessId, to, bare(subject), reply(subject), body);
+            // The same words with other files is a different letter.
+            var sentFiles = new AttachmentStore(jdbc).ofEmails(same);
+            List<String> signature = files.stream().map(f -> f.name() + ":" + f.data().length).sorted().toList();
+            if (same.stream().anyMatch(i -> sentFiles.getOrDefault(i, List.of()).stream()
+                    .map(m -> m.name() + ":" + m.size()).sorted().toList().equals(signature))) {
+                throw bad("The same email was just sent to this address");
+            }
             if (sentToday(businessId, userId) >= box.dailyLimit()) {
                 throw bad("Daily limit reached: " + box.dailyLimit() + " emails per person per day");
             }
-            return jdbc.queryForObject("""
+            Long row = jdbc.queryForObject("""
                     INSERT INTO email_message (business_id, direction, from_address, to_address, subject, body_text,
                         message_id, in_reply_to, "references", thread_key, phone_number, status, sent_by, created_at,
                         html_body, template_key)
                     VALUES (?, 'OUT', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SENDING', ?, ?, ?, ?) RETURNING id
                     """, Long.class, businessId, box.fromAddress(), to, finalSubject, body, messageId, inReplyTo, references,
                     threadKey, PhoneNumbers.isEmailKey(threadKey) ? null : threadKey, userId, Timestamp.from(Instant.now()), htmlBody, template);
+            AttachmentStore store = new AttachmentStore(jdbc);
+            files.forEach(f -> store.addToEmail(row, f));
+            return row;
         });
         try {
             String actualId = gateway.send(box, new MailMessages.Outgoing(box.fromAddress(), box.fromName(), to,
-                    finalSubject, body, messageId, inReplyTo, references, htmlBody));
+                    finalSubject, body, messageId, inReplyTo, references, htmlBody, files));
             jdbc.update("UPDATE email_message SET status = 'SENT', message_id = ? WHERE id = ?", actualId, id);
             return new SendResult(true, null, id);
         } catch (Exception e) {

@@ -44,7 +44,10 @@ public class MailGateway {
             MimeMessage mime = MailMessages.build(Session.getInstance(new Properties()), message);
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             mime.writeTo(bytes);
-            String id = gmail.send(box.serviceAccountJson(), box.fromAddress(), bytes.toByteArray());
+            // Large messages must go through Gmail's upload endpoint.
+            String id = message.files() == null || message.files().isEmpty()
+                    ? gmail.send(box.serviceAccountJson(), box.fromAddress(), bytes.toByteArray())
+                    : gmail.upload(box.serviceAccountJson(), box.fromAddress(), bytes.toByteArray());
             try {
                 String actual = gmail.messageIdHeader(box.serviceAccountJson(), box.fromAddress(), id);
                 return actual == null || actual.isBlank() ? message.messageId() : actual.trim();
@@ -121,7 +124,7 @@ public class MailGateway {
         p.put("mail.smtp.auth", "true");
         p.put("mail.smtp.connectiontimeout", "15000");
         p.put("mail.smtp.timeout", "30000");
-        p.put("mail.smtp.writetimeout", "30000");
+        p.put("mail.smtp.writetimeout", "60000");
         if (ssl) {
             // 465 is TLS from the first byte; any other port must upgrade with STARTTLS or fail.
             if (box.smtpPort() == 465) p.put("mail.smtp.ssl.enable", "true");

@@ -146,7 +146,13 @@ jobs:
             # frontend-blue/frontend-green recreate steps. This is exactly what happened in
             # production on 2026-08-03: two consecutive deploys rebuilt the frontend image
             # correctly but never redeployed it, with the job still reporting success throughout.
-            sudo docker compose exec -T backend-lb nginx -s reload < /dev/null
+            # Its config is a single-file mount, so a changed file is only seen by a new container.
+            if sudo docker compose exec -T backend-lb cat /etc/nginx/conf.d/default.conf < /dev/null | cmp -s - nginx/backend-lb.conf; then
+              sudo docker compose exec -T backend-lb nginx -s reload < /dev/null
+            else
+              sudo docker compose up -d --no-deps --force-recreate backend-lb < /dev/null
+              wait_healthy salonreview-backend-lb
+            fi
             sleep 2
 
             sudo docker compose up -d --no-deps --force-recreate frontend-blue

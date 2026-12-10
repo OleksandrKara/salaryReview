@@ -1,8 +1,8 @@
 package com.salonreview.sms;
 
-import com.salonreview.domain.SmsMessageMedia;
+import com.salonreview.domain.MessageAttachment;
 import com.salonreview.domain.TwilioSmsConfig;
-import com.salonreview.repo.SmsMessageMediaRepository;
+import com.salonreview.repo.MessageAttachmentRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -19,14 +19,14 @@ class SmsMediaServiceTest {
 
     private static final String PUBLIC_BASE_URL = "https://salon.akluxnails.com";
 
-    private SmsMessageMediaRepository repository;
+    private MessageAttachmentRepository repository;
     private TwilioSmsConfigService configService;
     private TwilioSmsClient client;
     private SmsMediaService service;
 
     @BeforeEach
     void setUp() {
-        repository = mock(SmsMessageMediaRepository.class);
+        repository = mock(MessageAttachmentRepository.class);
         configService = mock(TwilioSmsConfigService.class);
         client = mock(TwilioSmsClient.class);
         service = new SmsMediaService(repository, configService, client, PUBLIC_BASE_URL);
@@ -41,7 +41,7 @@ class SmsMediaServiceTest {
     @Test
     @DisplayName("publicUrl builds the /api/public/sms-media/{token} URL from the base URL")
     void publicUrlBuildsFromToken() {
-        SmsMessageMedia media = SmsMessageMedia.builder().accessToken("abc12").build();
+        MessageAttachment media = MessageAttachment.builder().accessToken("abc12").build();
 
         assertThat(service.publicUrl(media)).isEqualTo("https://salon.akluxnails.com/api/public/sms-media/abc12");
     }
@@ -52,7 +52,7 @@ class SmsMediaServiceTest {
         when(repository.existsByAccessToken(any())).thenReturn(false);
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        SmsMessageMedia saved = service.store(42L, "image/png", new byte[]{1, 2, 3});
+        MessageAttachment saved = service.store(42L, "image/png", new byte[]{1, 2, 3});
 
         assertThat(saved.getSmsMessageId()).isEqualTo(42L);
         assertThat(saved.getContentType()).isEqualTo("image/png");
@@ -65,7 +65,7 @@ class SmsMediaServiceTest {
         when(repository.existsByAccessToken(any())).thenReturn(false);
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        SmsMessageMedia saved = service.store(1L, null, new byte[]{1});
+        MessageAttachment saved = service.store(1L, null, new byte[]{1});
 
         assertThat(saved.getContentType()).isEqualTo("application/octet-stream");
     }
@@ -73,8 +73,8 @@ class SmsMediaServiceTest {
     @Test
     @DisplayName("mediaForMessages groups by message id")
     void mediaForMessagesGroupsByMessageId() {
-        SmsMessageMedia m1 = SmsMessageMedia.builder().smsMessageId(1L).contentType("image/jpeg").accessToken("aaaaa").build();
-        SmsMessageMedia m2 = SmsMessageMedia.builder().smsMessageId(1L).contentType("image/png").accessToken("bbbbb").build();
+        MessageAttachment m1 = MessageAttachment.builder().smsMessageId(1L).contentType("image/jpeg").accessToken("aaaaa").build();
+        MessageAttachment m2 = MessageAttachment.builder().smsMessageId(1L).contentType("image/png").accessToken("bbbbb").build();
         when(repository.findBySmsMessageIdIn(List.of(1L))).thenReturn(List.of(m1, m2));
 
         Map<Long, List<SmsMediaService.MediaInfo>> result = service.mediaForMessages(List.of(1L));

@@ -2,7 +2,7 @@ package com.salonreview.telegram;
 
 import com.salonreview.metrics.ResponseTimes;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.salonreview.domain.SmsMessageMedia;
+import com.salonreview.domain.MessageAttachment;
 import com.salonreview.domain.TelegramNotificationConfig;
 import com.salonreview.repo.BusinessRepository;
 import org.slf4j.Logger;
@@ -342,19 +342,19 @@ public class TelegramNotificationService {
     /** With MMS attachments (owner request 2026-10-12: a photo-only text arrived as an empty alert).
      * The alert says how many attachments came in, then each image follows as its own Telegram
      * photo (uploaded from our stored bytes, so Telegram never has to reach our server). */
-    public boolean sendInboundSmsAlert(Long businessId, String phoneNumber, String customerName, String body, String automationKey, String websiteContext, int attachmentCount, List<SmsMessageMedia> media) {
+    public boolean sendInboundSmsAlert(Long businessId, String phoneNumber, String customerName, String body, String automationKey, String websiteContext, int attachmentCount, List<MessageAttachment> media) {
         return sendInboundSmsAlert(businessId, phoneNumber, customerName, body, automationKey, websiteContext, attachmentCount, media, Instant.now());
     }
 
     /** With the time the text arrived, shown in the alert with its date: a client who writes "tomorrow at 2" or "Thursday" can
      * only be understood next to the day she wrote it (a re-sent alert comes later than the text). */
-    public boolean sendInboundSmsAlert(Long businessId, String phoneNumber, String customerName, String body, String automationKey, String websiteContext, int attachmentCount, List<SmsMessageMedia> media, Instant receivedAt) {
+    public boolean sendInboundSmsAlert(Long businessId, String phoneNumber, String customerName, String body, String automationKey, String websiteContext, int attachmentCount, List<MessageAttachment> media, Instant receivedAt) {
         return tracked(businessId, "inbound_sms_alert", "", () -> sendInboundSmsAlert0(businessId, phoneNumber, customerName, body, automationKey, websiteContext, attachmentCount, media, receivedAt));
     }
 
     private boolean sendInboundSmsAlert0(Long businessId, String phoneNumber, String customerName, String body,
                                        String automationKey, String websiteContext, int attachmentCount,
-                                       List<SmsMessageMedia> media, Instant receivedAt) {
+                                       List<MessageAttachment> media, Instant receivedAt) {
         TelegramNotificationConfig cfg = configService.get(businessId);
         String token = cfg.getBotToken();
         String chatId = cfg.getChatId();
@@ -419,7 +419,7 @@ public class TelegramNotificationService {
     }
 
     String formatInboundSmsAlert(String phoneNumber, String customerName, String body, String automationKey,
-                                 String websiteContext, Long businessId, int attachmentCount, List<SmsMessageMedia> media) {
+                                 String websiteContext, Long businessId, int attachmentCount, List<MessageAttachment> media) {
         return formatInboundSmsAlert(phoneNumber, customerName, body, automationKey, websiteContext, businessId, attachmentCount, media, null);
     }
 
@@ -427,7 +427,7 @@ public class TelegramNotificationService {
      * links to the needs-reply list. The "Need to reply" line and link appear only when the text is in that queue by the
      * same rules ({@link ResponseTimes#needsHumanReply}); a rating or courtesy answering an automation is just information. */
     String formatInboundSmsAlert(String phoneNumber, String customerName, String body, String automationKey,
-                                 String websiteContext, Long businessId, int attachmentCount, List<SmsMessageMedia> media, Long leadId) {
+                                 String websiteContext, Long businessId, int attachmentCount, List<MessageAttachment> media, Long leadId) {
         return formatInboundSmsAlert(phoneNumber, customerName, body, automationKey, websiteContext, businessId,
                 attachmentCount, media, leadId, null);
     }
@@ -437,7 +437,7 @@ public class TelegramNotificationService {
 
     /** {@code receivedAt} null: no time line (the callers that do not know it). Shown in the salon's time zone. */
     String formatInboundSmsAlert(String phoneNumber, String customerName, String body, String automationKey,
-                                 String websiteContext, Long businessId, int attachmentCount, List<SmsMessageMedia> media, Long leadId,
+                                 String websiteContext, Long businessId, int attachmentCount, List<MessageAttachment> media, Long leadId,
                                  Instant receivedAt) {
         String displayPhone = formatPhoneDisplay(phoneNumber);
         boolean named = customerName != null && !customerName.isBlank();
@@ -1123,10 +1123,10 @@ public class TelegramNotificationService {
     }
 
     /** "📷 2 photos (below)" / "📎 1 attachment (video/mp4)"; null when the text had none. */
-    static String attachmentLine(int attachmentCount, List<SmsMessageMedia> media) {
+    static String attachmentLine(int attachmentCount, List<MessageAttachment> media) {
         int count = Math.max(attachmentCount, media == null ? 0 : media.size());
         if (count == 0) return null;
-        List<SmsMessageMedia> list = media == null ? List.of() : media;
+        List<MessageAttachment> list = media == null ? List.of() : media;
         long images = list.stream().filter(TelegramNotificationService::isImage).count();
         if (images == count) return "📷 " + count + (count == 1 ? " photo" : " photos") + " (below)";
         if (list.isEmpty()) return "📎 " + count + (count == 1 ? " attachment" : " attachments") + " (open the chat to see)";
@@ -1141,16 +1141,16 @@ public class TelegramNotificationService {
         return e.isEmpty() ? "bin" : e;
     }
 
-    static boolean isImage(SmsMessageMedia m) {
+    static boolean isImage(MessageAttachment m) {
         String t = m.getContentType();
         return t != null && t.toLowerCase().startsWith("image/") && m.getFileData() != null && m.getFileData().length > 0;
     }
 
     /** Telegram sendPhoto as multipart (our bytes, not a URL). At most 5 per text; never throws. */
-    private void sendPhotos(String token, String chatId, List<SmsMessageMedia> media) {
+    private void sendPhotos(String token, String chatId, List<MessageAttachment> media) {
         if (media == null) return;
         int sent = 0;
-        for (SmsMessageMedia m : media) {
+        for (MessageAttachment m : media) {
             if (sent >= 5 || m.getFileData() == null || m.getFileData().length == 0) continue;
             if (!isImage(m)) {
                 sendDocument(token, chatId, m); // short MMS videos (3gpp/mp4) arrive as files
@@ -1185,7 +1185,7 @@ public class TelegramNotificationService {
         }
     }
 
-    private void sendDocument(String token, String chatId, SmsMessageMedia m) {
+    private void sendDocument(String token, String chatId, MessageAttachment m) {
         try {
             String boundary = "----tg" + java.util.UUID.randomUUID();
             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();

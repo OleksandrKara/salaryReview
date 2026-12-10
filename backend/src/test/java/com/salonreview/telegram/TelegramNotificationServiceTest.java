@@ -222,7 +222,7 @@ class TelegramNotificationServiceTest {
             assertThat(text).as(c[0]).contains("⏳ <b>Need to reply</b>").contains("tab=needs-reply\">📋 Need to reply</a>");
         }
         String photo = service.formatInboundSmsAlert("+18585550100", "Jane Doe", "", "appointment_reminder", null, 1L, 1,
-                java.util.List.of(new com.salonreview.domain.SmsMessageMedia()), 7L);
+                java.util.List.of(new com.salonreview.domain.MessageAttachment()), 7L);
         assertThat(photo).contains("Need to reply");
     }
 
@@ -715,7 +715,7 @@ class TelegramNotificationServiceTest {
 
     @Test
     void photoOnlyTextSaysPhotosInsteadOfEmptyQuote() {
-        var photo = new com.salonreview.domain.SmsMessageMedia();
+        var photo = new com.salonreview.domain.MessageAttachment();
         photo.setContentType("image/jpeg");
         photo.setFileData(new byte[]{1, 2, 3});
         TelegramNotificationService service = service(mock(TelegramConfigService.class));

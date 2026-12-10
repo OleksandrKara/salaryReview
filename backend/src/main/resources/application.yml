@@ -26,11 +26,11 @@ spring:
 
   # Spring Boot's own default (1MB/file, 10MB/request) is well under a real phone photo — MMS
   # attachments (staff-document uploads too, though those are usually small PDFs) need real
-  # headroom. Twilio itself caps a single outbound MMS media file at 5MB, so 8MB/file gives margin
+  # headroom. Twilio itself caps a single outbound MMS media file at 5MB, so this leaves margin (email attachments allow 10MB per file, see AttachmentPolicy)
   # without being unbounded.
   servlet:
     multipart:
-      max-file-size: 8MB
+      max-file-size: 12MB
       max-request-size: 24MB
 
   # HttpSession backing store: see com.salonreview.config.HttpSessionConfig, NOT this
@@ -201,6 +201,10 @@ rag:
     enabled: ${RAG_SUGGESTIONS_ENABLED:true}
 
 server:
+  tomcat:
+    # Tomcat allows 10 parts by default: an email with 10 files has 11. The header limit fits long non-Latin file names.
+    max-part-count: 20
+    max-part-header-size: 2KB
   port: 8080
   # On SIGTERM finish requests already in flight before exiting (rolling deploy).
   shutdown: graceful

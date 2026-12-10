@@ -24,7 +24,11 @@ import { dispatchSmsUnreadCountChanged } from '../../lib/smsUnreadEvent';
 import ConfirmSendDialog from './ConfirmSendDialog';
 import { channelFor } from './confirmSend';
 import { hasNewInbound, newestInboundId } from './threadRead';
-import EmailBubble, { EnvelopeIcon } from './EmailBubble';
+import EmailBubble, { EMAIL_ATTACHMENTS } from './EmailBubble';
+import { ChannelIcon } from '../../components/ChannelMarks';
+import { AttachmentList } from '../../components/Attachments';
+import ImageViewer, { type ViewerImage } from '../../components/ImageViewer';
+import { addFiles, emailFileItems, isPicture, mmsFileItems } from '../../lib/attachments';
 import EmailComposer, { EMPTY_EMAIL_DRAFT, type EmailDraft } from './EmailComposer';
 import EmailTemplatePanel, { type TemplateLetter } from './EmailTemplatePanel';
 import { emailOfKey, isEmailKey } from '../../lib/conversationKey';
@@ -213,6 +217,12 @@ export default function MessagesView({
   const [emailConfirmOpen, setEmailConfirmOpen] = useState(false);
   const [emailSending, setEmailSending] = useState(false);
   const shownEmailIdRef = useRef(0);
+  const [emailFiles, setEmailFiles] = useState<File[]>([]);
+  const [emailFileError, setEmailFileError] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  // The picture open in the full-screen viewer, by URL: the list grows while it is open.
+  const [viewerUrl, setViewerUrl] = useState<string | null>(null);
   // Newest client text this screen has shown for the open thread (see threadRead.ts).
   const shownInboundIdRef = useRef(0);
   const [threadLoading, setThreadLoading] = useState(false);
@@ -431,6 +441,9 @@ export default function MessagesView({
       setTemplateLetter(null);
       setEmailError(null);
       setEmailConfirmOpen(false);
+      setEmailFiles([]);
+      setEmailFileError(null);
+      setViewerUrl(null);
       shownEmailIdRef.current = 0;
       loadEmails(selectedPhone);
       // A freshly opened thread should land at the newest message, regardless of where the reader
@@ -487,10 +500,15 @@ export default function MessagesView({
     setEmailError(null);
     try {
       const { to, template, fields, subject, body } = emailDraft;
-      const result = await api.sendEmail(key, template && templateLetter
+      const request = template && templateLetter
         ? { to, template, fields, subject: templateLetter.subject }
-        : { to, subject, body });
+        : { to, subject, body };
+      const result = emailFiles.length > 0
+        ? await api.sendEmailWithFiles(key, request, emailFiles, setUploadProgress)
+        : await api.sendEmail(key, request);
       if (result.sent) {
+        // Another conversation may be open by now; its staged files are its own.
+        if (selectedPhoneRef.current === key) setEmailFiles([]);
         setEmailDraft((d) => (template
           ? { ...d, subject: '', template: '', fields: {}, templateSubject: null }
           : { ...d, subject: '', body: '' }));
@@ -502,6 +520,7 @@ export default function MessagesView({
       setEmailError(err instanceof Error ? err.message : 'The email may not have been sent. Check the conversation before trying again.');
     } finally {
       setEmailSending(false);
+      setUploadProgress(null);
       setEmailConfirmOpen(false);
       loadEmails(key);
       api.getSmsConversationSummary(key).then((fresh) => { if (fresh) upsertConversation(fresh); }).catch(() => {});
@@ -963,6 +982,30 @@ export default function MessagesView({
     setAttachedFiles((prev) => prev.filter((_, i) => i !== index));
   }
 
+  const attaching = {
+    files: emailFiles,
+    error: emailFileError,
+    add: (picked: File[]) => {
+      const next = addFiles(emailFiles, picked);
+      setEmailFiles(next.files);
+      setEmailFileError(next.error);
+    },
+    remove: (index: number) => {
+      setEmailFiles((files) => files.filter((_, i) => i !== index));
+      setEmailFileError(null);
+    },
+  };
+
+  // Every picture of the open conversation, texts and emails together, oldest first, for the viewer's swiping.
+  const viewerImages: ViewerImage[] = threadItems.flatMap((item) => {
+    if (item.kind === 'emailFollowUp') return [];
+    const files = item.kind === 'email' ? emailFileItems(EMAIL_ATTACHMENTS, item.email.attachments) : mmsFileItems(item.message.media, item.key);
+    const inbound = (item.kind === 'email' ? item.email.direction : item.message.direction) === 'INBOUND';
+    const label = `${item.kind === 'email' ? 'Email' : 'Text'} ${inbound ? 'received' : 'sent'}`;
+    return files.filter((f) => !f.dangerous && isPicture(f.contentType))
+      .map((f) => ({ url: f.url, label, at: formatListTime(item.effectiveAt) }));
+  });
+
   // Already in memory from the conversation list — shown immediately in the thread header while
   // the richer `contact` fetch (full marketing profile) is still loading, so the header never
   // flashes the phone number before the name arrives.
@@ -1245,11 +1288,8 @@ export default function MessagesView({
                     data-is-snippet={showSnippet}
                     className={`min-w-0 truncate text-sm ${c.unreadCount > 0 ? 'font-medium text-zinc-900' : 'text-zinc-500'}`}
                   >
-                    {c.lastMessageChannel === 'EMAIL' && !showSnippet && (
-                      <span data-testid="conversation-row-email-icon" title="Last message is an email">
-                        <EnvelopeIcon className="mr-1 inline-block align-[-1px]" />
-                        <span className="sr-only">Email: </span>
-                      </span>
+                    {!showSnippet && (
+                      <ChannelIcon email={c.lastMessageChannel === 'EMAIL'} outbound={c.lastMessageDirection === 'OUTBOUND'} />
                     )}
                     {showSnippet && searchHit ? (
                       <>
@@ -1315,13 +1355,32 @@ export default function MessagesView({
           page.tsx's `group-has-[.thread-open]/messages` reads to hide this page's own title bar
           on mobile while a thread is open, so the thread's own back/name/info header is the only
           one on screen (see page.tsx's doc comment). */}
-      <div data-testid="thread-column" className={`absolute inset-0 flex min-h-0 min-w-0 flex-1 flex-col transition-transform sm:static sm:flex sm:translate-x-0 ${selectedPhone ? 'thread-open translate-x-0' : 'translate-x-full'}`}>
+      <div data-testid="thread-column"
+        // Dropping files anywhere on an email conversation attaches them (the browser would otherwise open the file).
+        onDragOver={(e) => {
+          if (!e.dataTransfer.types.includes('Files')) return;
+          e.preventDefault();
+          if (channel === 'email' && canEmail) setDragOver(true);
+        }}
+        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOver(false); }}
+        onDrop={(e) => {
+          if (!e.dataTransfer.types.includes('Files')) return;
+          e.preventDefault();
+          setDragOver(false);
+          if (channel === 'email' && canEmail && !selectedConversation?.blocked) attaching.add(Array.from(e.dataTransfer.files));
+        }}
+        className={`absolute inset-0 flex min-h-0 min-w-0 flex-1 flex-col transition-transform sm:static sm:flex sm:translate-x-0 ${selectedPhone ? 'thread-open translate-x-0' : 'translate-x-full'}`}>
         {!selectedPhone ? (
           <div className="flex flex-1 items-center justify-center text-sm text-zinc-400">
             Select a conversation
           </div>
         ) : (
           <>
+            {dragOver && (
+              <div data-testid="thread-drop-hint" className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-xl border-2 border-dashed border-sky-600 bg-sky-50/90 text-sm font-semibold text-sky-900">
+                Drop files to attach them to the email
+              </div>
+            )}
             <div data-testid="thread-header" className="flex items-center gap-1 border-b border-zinc-200 px-3 py-2 sm:gap-2 sm:px-4 sm:py-3">
               <button
                 type="button"
@@ -1434,7 +1493,7 @@ export default function MessagesView({
                             </div>
                           )}
                           <div className={`flex min-w-0 flex-col ${item.email.direction === 'OUTBOUND' ? 'items-end' : 'items-start'}`}>
-                            <EmailBubble email={item.email} conversationKey={selectedPhone} />
+                            <EmailBubble email={item.email} conversationKey={selectedPhone} onOpenImage={setViewerUrl} />
                           </div>
                         </div>
                       );
@@ -1456,15 +1515,8 @@ export default function MessagesView({
                             }`}
                           >
                             {m.media.length > 0 && (
-                              <div data-testid="thread-message-media" className={`grid gap-1 ${m.media.length > 1 ? 'grid-cols-2' : ''} ${m.body ? 'mb-1.5' : ''}`}>
-                                {m.media.map((media, mi) => (
-                                  <a key={mi} href={media.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg">
-                                    {/* eslint-disable-next-line @next/next/no-img-element -- remote,
-                                        opaque-token-served images from our own /api/public/sms-media
-                                        endpoint; next/image's optimizer adds nothing here. */}
-                                    <img src={media.url} alt="" loading="lazy" className="h-full max-h-56 w-full object-cover" />
-                                  </a>
-                                ))}
+                              <div data-testid="thread-message-media" className={m.body ? 'mb-1.5' : ''}>
+                                <AttachmentList items={mmsFileItems(m.media, item.key)} onOpenImage={setViewerUrl} />
                               </div>
                             )}
                             {m.body && (
@@ -1539,7 +1591,7 @@ export default function MessagesView({
 
             {templateOpen && emails && (
               <EmailTemplatePanel key={selectedPhone} conversationKey={selectedPhone} composer={emails.composer} draft={emailDraft}
-                sending={emailSending} error={emailError} onChange={setEmailDraft}
+                sending={emailSending} error={emailError} attaching={attaching} onChange={setEmailDraft}
                 onSend={(letter) => { setTemplateLetter(letter); setEmailConfirmOpen(true); }} />
             )}
 
@@ -1578,7 +1630,7 @@ export default function MessagesView({
                   canEmail ? (
                     // A chosen template is written in the panel over this column instead.
                     templateOpen ? null : <EmailComposer composer={emails.composer} draft={emailDraft} sending={emailSending} error={emailError}
-                      onChange={setEmailDraft} onSend={() => { setTemplateLetter(null); setEmailConfirmOpen(true); }} />
+                      attaching={attaching} onChange={setEmailDraft} onSend={() => { setTemplateLetter(null); setEmailConfirmOpen(true); }} />
                   ) : (
                     <p data-testid="email-composer-off" className="p-3 text-sm text-zinc-500">
                       {emails == null ? 'Loading…' : 'Email sending is turned off for this business.'}
@@ -1825,10 +1877,16 @@ export default function MessagesView({
           }}
           body={emails.composer.signature ? `${emailDraft.body.trim()}\n\n--\n${emails.composer.signature}` : emailDraft.body.trim()}
           photoCount={0}
+          files={emailFiles}
+          progress={uploadProgress}
           sending={emailSending}
           onConfirm={() => { void sendEmailNow(); }}
           onCancel={() => setEmailConfirmOpen(false)}
         />
+      )}
+
+      {viewerUrl != null && viewerImages.some((i) => i.url === viewerUrl) && (
+        <ImageViewer images={viewerImages} start={viewerImages.findIndex((i) => i.url === viewerUrl)} language={language} onClose={() => setViewerUrl(null)} />
       )}
 
       {/* Contact info — mobile: full-screen overlay toggled by the "i" button above; desktop:

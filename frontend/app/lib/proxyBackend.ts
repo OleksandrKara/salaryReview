@@ -54,3 +54,34 @@ export function siteParam(req: Request, joiner: '?' | '&' = '?'): string {
   const site = new URL(req.url).searchParams.get('site');
   return site === 'studio' || site === 'academy' || site === 'all' ? `${joiner}site=${site}` : '';
 }
+
+/** A file upload: the body goes through byte for byte with its own boundary. */
+export async function forwardMultipart(backendPath: string, req: Request): Promise<Response> {
+  const sid = (await cookies()).get('sid')?.value;
+  if (!sid) return new Response('Unauthorized', { status: 401 });
+  const res = await fetch(`${BACKEND}${backendPath}`, {
+    method: 'POST',
+    headers: { Cookie: `JSESSIONID=${sid}`, 'Content-Type': req.headers.get('content-type') ?? 'application/octet-stream' },
+    body: await req.arrayBuffer(),
+  });
+  const bytes = await res.arrayBuffer();
+  return new Response(bytes.byteLength ? bytes : null, {
+    status: res.status,
+    headers: { 'Content-Type': res.headers.get('Content-Type') ?? 'application/json' },
+  });
+}
+
+/** A stored file for the browser, keeping every header that stops it from being run or sniffed. */
+export async function forwardFile(backendPath: string, req: Request): Promise<Response> {
+  const sid = (await cookies()).get('sid')?.value;
+  if (!sid) return new Response('Unauthorized', { status: 401 });
+  const download = new URL(req.url).searchParams.get('download') === '1' ? '?download=true' : '';
+  const res = await fetch(`${BACKEND}${backendPath}${download}`, { headers: { Cookie: `JSESSIONID=${sid}` }, cache: 'no-store' });
+  if (!res.ok) return new Response(null, { status: res.status });
+  const headers: Record<string, string> = {};
+  for (const name of ['Content-Type', 'Content-Disposition', 'Cache-Control', 'X-Content-Type-Options', 'Content-Security-Policy']) {
+    const value = res.headers.get(name);
+    if (value) headers[name] = value;
+  }
+  return new Response(res.body, { status: 200, headers });
+}

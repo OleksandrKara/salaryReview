@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.salonreview.domain.SmsMessage;
-import com.salonreview.domain.SmsMessageMedia;
+import com.salonreview.domain.MessageAttachment;
 import org.springframework.mock.web.MockMultipartFile;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -261,7 +261,7 @@ class TwilioSmsServiceTest {
         SmsMessage reserved = SmsMessage.builder().id(55L).build();
         when(messageLogService.logOutbound(eq(BUSINESS_ID), eq(null), eq(null), eq(PHONE), eq("here's a photo"), eq(false), eq("pending"), eq(null), eq(null)))
                 .thenReturn(reserved);
-        SmsMessageMedia media = SmsMessageMedia.builder().id(1L).smsMessageId(55L).accessToken("abc12").build();
+        MessageAttachment media = MessageAttachment.builder().id(1L).smsMessageId(55L).accessToken("abc12").build();
         when(mediaService.store(eq(55L), eq("image/jpeg"), any())).thenReturn(media);
         when(mediaService.publicUrl(media)).thenReturn("https://salon.akluxnails.com/api/public/sms-media/abc12");
         when(client.send(any(), eq(PHONE), eq("here's a photo"), eq(List.of("https://salon.akluxnails.com/api/public/sms-media/abc12"))))
@@ -295,7 +295,7 @@ class TwilioSmsServiceTest {
         SmsMessage reserved = SmsMessage.builder().id(56L).build();
         when(messageLogService.logOutbound(eq(BUSINESS_ID), eq(null), eq(null), eq(PHONE), eq("photo"), eq(false), eq("pending"), eq(null), eq(null)))
                 .thenReturn(reserved);
-        SmsMessageMedia media = SmsMessageMedia.builder().id(2L).smsMessageId(56L).accessToken("xyz99").build();
+        MessageAttachment media = MessageAttachment.builder().id(2L).smsMessageId(56L).accessToken("xyz99").build();
         when(mediaService.store(eq(56L), any(), any())).thenReturn(media);
         when(mediaService.publicUrl(media)).thenReturn("https://salon.akluxnails.com/api/public/sms-media/xyz99");
         doThrow(new java.io.IOException("boom")).when(client).send(any(), any(), any(), any());

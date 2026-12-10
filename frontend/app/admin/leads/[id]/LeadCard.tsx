@@ -15,7 +15,11 @@ import SpamFlagIcon from '../../messages/SpamFlagIcon';
 import GoogleReviewClickedIcon from '../../messages/GoogleReviewClickedIcon';
 import YelpReviewClickedIcon from '../../messages/YelpReviewClickedIcon';
 import FeedbackFormClickedIcon from '../../messages/FeedbackFormClickedIcon';
-import ImageViewer, { type ViewerImage } from './ImageViewer';
+import ImageViewer, { type ViewerImage } from '../../../components/ImageViewer';
+import { AttachmentList } from '../../../components/Attachments';
+import EmailText from '../../../components/EmailText';
+import { ChannelIcon, DirectionBadge } from '../../../components/ChannelMarks';
+import { emailFileItems, isPicture, mmsFileItems, type FileItem } from '../../../lib/attachments';
 import LeadActions from '../LeadActions';
 import RemindersPanel from '../RemindersPanel';
 import ReminderSheet, { type ReachedOutBody } from '../ReminderSheet';
@@ -26,7 +30,7 @@ import { ownerChangeSentence, parseOwnerChange } from '../../../lib/ownerEvent';
 import NameMismatch from '../../NameMismatch';
 import ClientIntake from '../../intake/ClientIntake';
 import FunnelPanel, { stoppedLine, whyText } from '../FunnelPanel';
-import type { Language, Lead, LeadDetail, LeadFunnel, LeadStatus } from '../../../lib/types';
+import type { Language, Lead, LeadDetail, LeadFunnel, LeadStatus, LeadDirectEmail } from '../../../lib/types';
 
 const STATUSES: LeadStatus[] = ['NEW', 'CONTACTED', 'BOOKED', 'LOST', 'SPAM'];
 function Pill({ tone, icon, children }: { tone: string; icon: React.ReactNode; children: React.ReactNode }) {
@@ -120,7 +124,7 @@ function apptNotes(a: { sellerNote?: string | null; customerNote?: string | null
 type Item = {
   key: string; at: string; kind: Kind; label: string; text?: string | null; by?: string | null;
   touchId?: number; payload?: Record<string, string> | null; attribution?: Record<string, string> | null; inbound?: boolean; emailId?: number;
-  badge?: string; media?: string[]; opened?: boolean; clicked?: boolean; hasContent?: boolean; apptNotes?: { label: string; text: string }[]; tone?: string; future?: boolean; openDetails?: boolean;
+  badge?: string; files?: FileItem[]; direct?: LeadDirectEmail; opened?: boolean; clicked?: boolean; hasContent?: boolean; apptNotes?: { label: string; text: string }[]; tone?: string; future?: boolean; openDetails?: boolean;
 };
 type PanelTab = 'timeline' | 'notes' | 'visits' | 'images' | 'emails' | 'web';
 type Filter = 'all' | Kind;
@@ -262,12 +266,12 @@ export default function LeadCard({ initial, language = null, stopFunnel = null, 
       return { key: `e${x.id}`, at: x.createdAt, kind, label, text, by: x.createdBy, badge: kind === 'stripe' ? (x.text?.startsWith('Stripe (test)') ? 'Stripe test' : 'Stripe') : undefined };
     }),
     ...data.sms.map((m): Item => ({
-      key: `s${m.id}`, at: m.at, kind: 'sms', inbound: m.direction === 'INBOUND', label: t(language, m.direction === 'INBOUND' ? 'crmSmsIn' : 'crmSmsOut'), text: m.body, media: m.media.map((x) => x.url),
+      key: `s${m.id}`, at: m.at, kind: 'sms', inbound: m.direction === 'INBOUND', label: t(language, m.direction === 'INBOUND' ? 'crmSmsIn' : 'crmSmsOut'), text: m.body, files: mmsFileItems(m.media, `s${m.id}`),
     })),
     ...(data.directEmails ?? []).map((m): Item => ({
       key: `de${m.id}`, at: m.at, kind: 'email', inbound: m.direction === 'IN',
       label: t(language, m.direction === 'IN' ? 'crmEmailReceivedEvent' : 'crmEmailSentEvent'),
-      text: [m.subject, m.status === 'FAILED' ? 'Not delivered' : null, m.body.length > 300 ? `${m.body.slice(0, 300)}…` : m.body].filter(Boolean).join('\n'),
+      direct: m, files: emailFileItems(`/api/leads/${lead.id}/attachments`, m.attachments),
     })),
     ...data.emails.map((m): Item => ({
       key: `m${m.id}`, at: m.sentAt, kind: 'email', label: t(language, 'crmEmailSentEvent'), text: m.kind, emailId: m.id,
@@ -306,9 +310,13 @@ export default function LeadCard({ initial, language = null, stopFunnel = null, 
   const filtered = items.filter((i) => filter === 'all' || i.kind === filter);
   const visible = filtered.slice(0, shown);
 
-  const photos: ViewerImage[] = data.sms
-    .flatMap((m) => m.media.map((x) => ({ url: x.url, at: fmt(m.at, language), label: t(language, m.direction === 'INBOUND' ? 'crmSmsIn' : 'crmSmsOut'), ts: m.at })))
-    .sort((a, b) => (a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0));
+  const photos: (ViewerImage & { ts: string })[] = [
+    ...data.sms.flatMap((m) => m.media.filter((x) => isPicture(x.contentType))
+      .map((x) => ({ url: x.url, at: fmt(m.at, language), label: t(language, m.direction === 'INBOUND' ? 'crmSmsIn' : 'crmSmsOut'), ts: m.at }))),
+    ...directEmails.flatMap((m) => emailFileItems(`/api/leads/${lead.id}/attachments`, m.attachments)
+      .filter((f) => !f.dangerous && isPicture(f.contentType))
+      .map((f) => ({ url: f.url, at: fmt(m.at, language), label: t(language, m.direction === 'IN' ? 'crmEmailReceivedEvent' : 'crmEmailSentEvent'), ts: m.at }))),
+  ].sort((a, b) => (a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0));
   const openPhoto = (url: string) => setViewer(Math.max(0, photos.findIndex((p) => p.url === url)));
   const tabs: { id: PanelTab; label: string; n?: number }[] = [
     { id: 'timeline', label: t(language, 'crmTabTimeline'), n: items.length },
@@ -590,30 +598,32 @@ export default function LeadCard({ initial, language = null, stopFunnel = null, 
                   {newDay && <div className="sticky top-12 z-[1] bg-white/95 py-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-500">{dayTitle(r.at, language, now)}</div>}
                   <div className="flex gap-3">
                     <div className="flex flex-col items-center">
-                      <span className={`mt-2 h-2.5 w-2.5 shrink-0 rounded-full ${r.tone === 'us' || r.tone === 'bad' ? 'bg-red-600 ring-2 ring-red-200' : DOT[r.kind]}`} />
+                      <span className={`mt-2 h-2.5 w-2.5 shrink-0 rounded-full ${r.tone === 'us' || r.tone === 'bad' ? 'bg-red-600 ring-2 ring-red-200' : r.inbound === true ? 'bg-emerald-600' : r.direct || r.kind === 'sms' ? 'bg-sky-600' : DOT[r.kind]}`} />
                       <span className="w-px flex-1 bg-zinc-200" />
                     </div>
                     <div className="min-w-0 flex-1 pb-4">
                       <div className="flex flex-wrap items-center gap-x-2 text-xs text-zinc-500">
-                        <span className={r.kind === 'note' ? 'font-semibold text-zinc-800' : r.tone === 'us' ? 'rounded bg-red-600 px-1.5 py-0.5 font-semibold text-white' : r.tone === 'bad' ? 'rounded bg-red-100 px-1.5 py-0.5 font-semibold text-red-800' : 'text-zinc-700'}>{r.label}</span>
+                        <span className={r.kind === 'note' ? 'font-semibold text-zinc-800' : r.tone === 'us' ? 'rounded bg-red-600 px-1.5 py-0.5 font-semibold text-white' : r.tone === 'bad' ? 'rounded bg-red-100 px-1.5 py-0.5 font-semibold text-red-800' : 'text-zinc-700'}>{(r.kind === 'sms' && r.inbound !== undefined) || r.direct ? <ChannelIcon email={r.direct !== undefined} outbound={r.inbound !== true} /> : null}{r.label}</span>
                         <span className="tabular-nums">{timeOnly(r.at, language)}</span>
                         {r.badge && <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${r.kind === 'stripe' ? 'bg-indigo-50 text-indigo-800' : 'bg-sky-50 text-sky-800'}`}>{r.badge}</span>}
                         {r.by && <span>{r.by}</span>}
                         {r.future && <span className="rounded bg-teal-100 px-1.5 text-teal-800">{t(language, 'crmNextVisit')}</span>}
                       </div>
                       {r.kind === 'sms' && r.text && (
-                        <p className={`mt-1 inline-block max-w-full whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm ${r.inbound ? 'bg-emerald-50 text-zinc-900 ring-1 ring-emerald-200' : 'bg-zinc-100 text-zinc-800'}`}>{r.text}</p>
+                        <p className={`mt-1 inline-block max-w-full whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm ${r.inbound ? 'bg-emerald-50 text-zinc-900 ring-1 ring-emerald-200' : 'bg-sky-50 text-zinc-900 ring-1 ring-sky-200'}`}>{r.text}</p>
                       )}
-                      {r.media && r.media.length > 0 && (
-                        <div className={`mt-1 grid max-w-xs gap-1 ${r.media.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                          {r.media.map((u) => (
-                            <button key={u} type="button" onClick={() => openPhoto(u)} aria-label={t(language, 'crmImagesOpen')} className="block overflow-hidden rounded-xl bg-zinc-100 ring-1 ring-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900">
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img src={u} alt="" loading="lazy" className="max-h-60 w-full object-cover" />
-                            </button>
-                          ))}
+                      {r.direct && (
+                        <div data-testid="lead-timeline-email" className={`mt-1 min-w-0 rounded-xl border px-3 py-2 text-sm text-zinc-900 ${r.inbound ? 'border-emerald-300 bg-emerald-50' : 'border-sky-300 bg-sky-50'}`}>
+                          <p className="flex flex-wrap items-center gap-2">
+                            <DirectionBadge outbound={!r.inbound} />
+                            {r.direct.status === 'FAILED' && <span className="rounded bg-red-100 px-1.5 text-xs font-medium text-red-800">Not delivered</span>}
+                          </p>
+                          <p className="mt-1 text-[11px] text-zinc-700 [overflow-wrap:anywhere]">{r.direct.from} → {r.direct.to}</p>
+                          <p className="font-semibold [overflow-wrap:anywhere]">{r.direct.subject || '(no subject)'}</p>
+                          <EmailText body={r.direct.body} quoted={r.direct.quoted} className="mt-1 max-h-40 overflow-y-auto" />
                         </div>
                       )}
+                      {r.files && <AttachmentList items={r.files} onOpenImage={openPhoto} className="mt-1" />}
                       {r.kind === 'note' && r.text && (
                         <p className="mt-1 whitespace-pre-wrap break-words rounded-lg bg-amber-50 px-3 py-2 text-sm text-zinc-900 ring-1 ring-amber-200">{r.text}</p>
                       )}
@@ -751,16 +761,18 @@ export default function LeadCard({ initial, language = null, stopFunnel = null, 
               <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{t(language, 'crmDirectEmails')}</h3>
               <ul className="flex flex-col gap-1">
                 {directEmails.map((m) => (
-                  <li key={m.id} className="rounded-lg ring-1 ring-zinc-200">
+                  <li key={m.id} data-testid="lead-direct-email" className={`min-w-0 overflow-hidden rounded-lg border ${m.direction === 'IN' ? 'border-emerald-300 bg-emerald-50' : 'border-sky-300 bg-sky-50'}`}>
                     <details>
                       <summary className="cursor-pointer px-3 py-2 text-sm">
-                        <span className="font-medium text-zinc-800">{m.subject || '(no subject)'}</span>
-                        <span className="ml-2 text-xs text-zinc-500">{t(language, m.direction === 'IN' ? 'crmEmailReceivedEvent' : 'crmEmailSentEvent')} · {fmt(m.at, language)}</span>
-                        {m.status === 'FAILED' && <span className="ml-2 rounded bg-red-100 px-1.5 text-xs text-red-700">Not delivered</span>}
+                        <span className="mr-2 inline-block align-middle"><DirectionBadge outbound={m.direction !== 'IN'} /></span>
+                        <span className="font-semibold text-zinc-900 [overflow-wrap:anywhere]">{m.subject || '(no subject)'}</span>
+                        <span className="ml-2 text-xs text-zinc-700">{fmt(m.at, language)}{m.attachments?.length ? ` · 📎 ${m.attachments.length}` : ''}</span>
+                        {m.status === 'FAILED' && <span className="ml-2 rounded bg-red-100 px-1.5 text-xs font-medium text-red-800">Not delivered</span>}
                       </summary>
-                      <div className="border-t border-zinc-200 px-3 py-2 text-sm">
-                        <p className="break-all text-xs text-zinc-500">{m.from} → {m.to}</p>
-                        <p className="mt-1 whitespace-pre-wrap break-words">{m.body}</p>
+                      <div className="border-t border-black/10 bg-white px-3 py-2 text-sm">
+                        <p className="text-xs text-zinc-600 [overflow-wrap:anywhere]">{m.from} → {m.to}</p>
+                        <EmailText body={m.body} quoted={m.quoted} className="mt-1" />
+                        <AttachmentList items={emailFileItems(`/api/leads/${lead.id}/attachments`, m.attachments)} onOpenImage={openPhoto} className="mt-2" />
                       </div>
                     </details>
                   </li>

@@ -2,7 +2,18 @@ package com.salonreview.email;
 
 import com.icegreen.greenmail.util.GreenMail;
 import com.icegreen.greenmail.util.ServerSetup;
+import com.salonreview.attachment.AttachmentFile;
+import com.salonreview.attachment.AttachmentStore;
 import com.salonreview.config.SeoCredentialCipher;
+import com.salonreview.repo.MessageAttachmentRepository;
+import com.salonreview.sms.SmsMediaService;
+import com.salonreview.sms.TwilioSmsClient;
+import com.salonreview.sms.TwilioSmsConfigService;
+import jakarta.mail.Multipart;
+import jakarta.mail.Part;
+import jakarta.mail.internet.MimeBodyPart;
+import jakarta.mail.internet.MimeMultipart;
+import jakarta.mail.internet.MimeUtility;
 import com.salonreview.domain.Business;
 import com.salonreview.repo.BlockedNumberRepository;
 import com.salonreview.repo.BusinessRepository;
@@ -38,6 +49,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -57,6 +69,7 @@ class EmailMessagesInboxTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager transactions;
     @Autowired private EmailTemplateService templates;
+    @Autowired private MessageAttachmentRepository mediaRepository;
 
     private HttpServer google;
     private GreenMail mail;
@@ -77,12 +90,16 @@ class EmailMessagesInboxTest {
         google = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         google.createContext("/", exchange -> {
             String path = exchange.getRequestURI().getPath();
-            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            byte[] requestBytes = exchange.getRequestBody().readAllBytes();
+            String body = new String(requestBytes, StandardCharsets.UTF_8);
             googleCalls.add(path + (path.equals("/token") ? " " + claims(body) : ""));
             int status = 200;
             String answer;
             if (path.equals("/token")) answer = "{\"access_token\":\"fake-token\",\"expires_in\":3600}";
-            else if (path.endsWith("/messages/send")) {
+            else if (path.startsWith("/upload/")) {
+                gmailSent.add(requestBytes);
+                answer = "{\"id\":\"g1\"}";
+            } else if (path.endsWith("/messages/send")) {
                 if (refuseSend) {
                     status = 400;
                     answer = "{\"error\":{\"message\":\"Mail service not enabled\"}}";
@@ -116,7 +133,7 @@ class EmailMessagesInboxTest {
         emails = new EmailService(connections, store, directory, gateway, blockedNumbers, events, jdbc, transactions, templates);
         telegram = mock(TelegramNotificationService.class);
         when(telegram.sendPlainText(anyLong(), anyString())).thenReturn(true);
-        inbox = new EmailInboxService(connections, store, directory, gateway, events, telegram, jdbc, "https://app.test");
+        inbox = new EmailInboxService(connections, store, directory, gateway, events, telegram, jdbc, transactions, "https://app.test");
         b = businesses.save(Business.builder().name("Mail").shortCode("em-" + System.nanoTime()).timezone("UTC").active(true).build()).getId();
     }
 
@@ -349,6 +366,182 @@ class EmailMessagesInboxTest {
         var refused = connections.check(b);
         assertThat(refused.sendOk()).isFalse();
         assertThat(refused.sendMessage()).doesNotContain("wrong-password");
+    }
+
+    private static AttachmentFile file(String name, String type, int size) {
+        byte[] data = new byte[size];
+        new java.util.Random(size).nextBytes(data);
+        return new AttachmentFile(name, type, data);
+    }
+
+    private static List<Part> parts(MimeMessage mime) throws Exception {
+        Multipart mixed = (Multipart) mime.getContent();
+        List<Part> parts = new ArrayList<>();
+        for (int i = 0; i < mixed.getCount(); i++) parts.add(mixed.getBodyPart(i));
+        return parts;
+    }
+
+    @Test
+    @DisplayName("files go out as multipart/mixed through Gmail's upload endpoint and are kept with the email")
+    void gmailSendWithFiles() throws Exception {
+        gmailBusiness(true, 40);
+        var photo = file("Фото бровей.jpg", "image/jpeg", 20_000);
+        var price = file("price.pdf", "application/octet-stream", 3_000);
+        var sent = emails.send(b, "+16195550100", to("client@gmail.com", "Files", "Here"), List.of(photo, price), 1L);
+        assertThat(sent.sent()).as(sent.error()).isTrue();
+        assertThat(googleCalls).anyMatch(c -> c.startsWith("/upload/gmail/v1/users/me/messages/send"));
+        MimeMessage mime = new MimeMessage(jakarta.mail.Session.getInstance(new Properties()), new ByteArrayInputStream(gmailSent.get(0)));
+        assertThat(mime.getContentType()).startsWith("multipart/mixed");
+        var parts = parts(mime);
+        assertThat(parts).hasSize(3);
+        assertThat(parts.get(0).getContentType()).startsWith("text/plain");
+        assertThat(MimeUtility.decodeText(parts.get(1).getFileName())).isEqualTo("Фото бровей.jpg");
+        assertThat(parts.get(1).getInputStream().readAllBytes()).isEqualTo(photo.data());
+        assertThat(parts.get(2).getContentType()).startsWith("application/pdf");
+        assertThat(parts.get(2).getDisposition()).isEqualTo("attachment");
+        assertThat(store.thread(b, "+16195550100").get(0).attachments()).extracting(AttachmentStore.Meta::name, AttachmentStore.Meta::size)
+                .containsExactly(tuple("Фото бровей.jpg", 20_000L), tuple("price.pdf", 3_000L));
+
+        // The same words with other files is another letter; the same files again is a double send.
+        assertThatThrownBy(() -> emails.send(b, "+16195550100", to("client@gmail.com", "Files", "Here"), List.of(photo, price), 1L))
+                .hasMessageContaining("just sent");
+        assertThat(emails.send(b, "+16195550100", to("client@gmail.com", "Files", "Here"), List.of(price), 1L).sent()).isTrue();
+    }
+
+    @Test
+    @DisplayName("SMTP: a template letter with a file is mixed(alternative, file)")
+    void smtpSendWithFiles() throws Exception {
+        smtpBusiness();
+        mail.setUser("client@gmail.com", "client@gmail.com", "x");
+        var outgoing = new MailMessages.Outgoing("info@salon.test", "AK", "client@gmail.com", "S", "plain", "<x@salon.test>",
+                null, null, "<p>rich</p>", List.of(file("a.pdf", "application/pdf", 500)));
+        new MailGateway(new GmailClient("http://127.0.0.1:1", "http://127.0.0.1:1"), false)
+                .send(connections.mailbox(b).orElseThrow(), outgoing);
+        mail.waitForIncomingEmail(1);
+        var parts = parts(mail.getReceivedMessages()[0]);
+        assertThat(parts.get(0).getContentType()).startsWith("multipart/alternative");
+        assertThat(parts.get(1).getContentType()).startsWith("application/pdf");
+
+        var sent = emails.send(b, "+16195550100", to("client@gmail.com", "Nails", "See you"), List.of(file("b.png", "image/png", 900)), 1L);
+        assertThat(sent.sent()).as(sent.error()).isTrue();
+        assertThat(parts(mail.getReceivedMessages()[1]).get(1).getFileName()).isEqualTo("b.png");
+    }
+
+    @Test
+    @DisplayName("dangerous, oversized and too many files are refused before anything is sent or stored")
+    void refusedFiles() throws Exception {
+        gmailBusiness(true, 40);
+        var request = to("client@gmail.com", "S", "x");
+        for (String name : List.of("run.exe", "a.pdf.JS", "x.ps1.", "evil\u202Egpj.scr", "page.html")) {
+            assertThatThrownBy(() -> emails.send(b, "+16195550100", request, List.of(file(name, "image/png", 10)), 1L))
+                    .as(name).hasMessageContaining("cannot be sent");
+        }
+        assertThatThrownBy(() -> emails.send(b, "+16195550100", request, List.of(file("big.pdf", null, 10 * 1024 * 1024 + 1)), 1L))
+                .hasMessageContaining("larger than 10 MB");
+        var eight = file("a.pdf", null, 8 * 1024 * 1024);
+        assertThatThrownBy(() -> emails.send(b, "+16195550100", request, List.of(eight, eight), 1L))
+                .hasMessageContaining("together");
+        assertThatThrownBy(() -> emails.send(b, "+16195550100", request, java.util.Collections.nCopies(11, file("a.txt", null, 1)), 1L))
+                .hasMessageContaining("At most 10");
+        assertThatThrownBy(() -> emails.send(b, "+16195550100", request, List.of(file("empty.txt", null, 0)), 1L))
+                .hasMessageContaining("empty");
+        assertThat(gmailSent).isEmpty();
+        assertThat(store.thread(b, "+16195550100")).isEmpty();
+    }
+
+    private static byte[] withFiles(String from, String messageId) throws Exception {
+        MimeMessage mime = new MimeMessage(jakarta.mail.Session.getInstance(new Properties())) {
+            @Override
+            protected void updateMessageID() throws jakarta.mail.MessagingException {
+                setHeader("Message-ID", messageId);
+            }
+        };
+        mime.setFrom(from);
+        mime.setRecipients(jakarta.mail.Message.RecipientType.TO, "anna@studio.test");
+        mime.setSubject("Photos", "UTF-8");
+        MimeMultipart related = new MimeMultipart("related");
+        MimeBodyPart html = new MimeBodyPart();
+        html.setText("<p>Here <img src=\"cid:photo\"> <a href=\"https://x.test/a\" onclick=\"bad()\">my link</a></p><script>bad()</script>"
+                + "<img src=\"https://track.test/p.gif\"><blockquote>old words</blockquote>", "UTF-8", "html");
+        related.addBodyPart(html);
+        related.addBodyPart(binary("brow.png", "image/png", 5_000, "inline", "<photo>"));
+        related.addBodyPart(binary("pixel.gif", "image/gif", 43, "inline", "<pixel>"));
+        MimeMultipart mixed = new MimeMultipart("mixed");
+        MimeBodyPart wrap = new MimeBodyPart();
+        wrap.setContent(related);
+        mixed.addBodyPart(wrap);
+        mixed.addBodyPart(binary("form.pdf", "application/pdf", 2_000, "attachment", null));
+        mixed.addBodyPart(binary("setup.exe", "application/octet-stream", 100, "attachment", null));
+        mime.setContent(mixed);
+        mime.saveChanges();
+        var out = new java.io.ByteArrayOutputStream();
+        mime.writeTo(out);
+        return out.toByteArray();
+    }
+
+    private static MimeBodyPart binary(String name, String type, int size, String disposition, String contentId) throws Exception {
+        MimeBodyPart part = new MimeBodyPart();
+        part.setDataHandler(new jakarta.activation.DataHandler(new jakarta.mail.util.ByteArrayDataSource(file(name, type, size).data(), type)));
+        part.setFileName(name);
+        part.setDisposition(disposition);
+        if (contentId != null) part.setContentID(contentId);
+        part.setHeader("Content-Transfer-Encoding", "base64");
+        return part;
+    }
+
+    @Test
+    @DisplayName("incoming files and inline pictures are saved once, the pixel is skipped, and only this business can open them")
+    void inboundFiles() throws Exception {
+        gmailBusiness(true, 40);
+        jdbc.update("INSERT INTO square_customer (business_id, square_customer_id, email_address) VALUES (?, 'c9', 'photo@gmail.com')", b);
+        gmailInbox.put("p", withFiles("photo@gmail.com", "<p@c>"));
+        inbox.pollAll();
+        inbox.pollAll();
+
+        var email = store.thread(b, "email:photo@gmail.com").get(0);
+        assertThat(email.attachments()).extracting(AttachmentStore.Meta::name, AttachmentStore.Meta::dangerous)
+                .containsExactly(tuple("brow.png", false), tuple("form.pdf", false), tuple("setup.exe", true));
+        assertThat(email.body()).startsWith("Here").contains("my link (https://x.test/a)").doesNotContain("old words", "bad()");
+        assertThat(email.quoted()).contains("old words");
+        assertThat(email.hasHtml()).isTrue();
+        String html = emails.html(b, "email:photo@gmail.com", email.id()).orElseThrow();
+        assertThat(html).contains("default-src 'none'").doesNotContain("<script", "onclick", "href=");
+        ArgumentCaptor<String> alert = ArgumentCaptor.forClass(String.class);
+        verify(telegram).sendPlainText(eq(b), alert.capture());
+        assertThat(alert.getValue()).contains("3 files");
+
+        AttachmentStore files = new AttachmentStore(jdbc);
+        long pdf = email.attachments().get(1).id();
+        assertThat(files.open(b, pdf)).hasValueSatisfying(f -> assertThat(f.data()).hasSize(2_000));
+        assertThat(files.open(b + 1, pdf)).isEmpty();
+
+        // The public MMS link never opens an email file, even with its token.
+        String token = jdbc.queryForObject("SELECT access_token FROM sms_message_media WHERE id = ?", String.class, pdf);
+        assertThat(new SmsMediaService(mediaRepository, mock(TwilioSmsConfigService.class), mock(TwilioSmsClient.class), "https://app.test")
+                .get(token)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("IMAP brings files too")
+    void imapFiles() throws Exception {
+        smtpBusiness();
+        mail.setUser("client@gmail.com", "client@gmail.com", "x");
+        emails.send(b, "+16195550100", to("client@gmail.com", "Nails", "See you"), 1L);
+        var answer = new MimeMessage(jakarta.mail.Session.getInstance(new Properties()),
+                new ByteArrayInputStream(withFiles("client@gmail.com", "<imap@c>")));
+        answer.setRecipients(jakarta.mail.Message.RecipientType.TO, "info@salon.test");
+        answer.saveChanges();
+        Properties smtp = new Properties();
+        smtp.put("mail.smtp.host", "127.0.0.1");
+        smtp.put("mail.smtp.port", String.valueOf(mail.getSmtp().getPort()));
+        try (jakarta.mail.Transport transport = jakarta.mail.Session.getInstance(smtp).getTransport("smtp")) {
+            transport.connect();
+            transport.sendMessage(answer, answer.getAllRecipients());
+        }
+        mail.waitForIncomingEmail(2);
+        inbox.pollAll();
+        assertThat(store.thread(b, "+16195550100")).filteredOn(e -> e.direction().equals("IN")).singleElement()
+                .satisfies(e -> assertThat(e.attachments()).hasSize(3));
     }
 
     @Test

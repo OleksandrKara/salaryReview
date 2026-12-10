@@ -722,7 +722,8 @@ export interface SmsMessageDto {
 
 // One conversation (grouped by phone number) in the manager-facing /admin/messages inbox — see
 // openspec/changes/lead-followup-and-manager-inbox design.md D8.
-export interface EmailMessageDto { id: number; direction: 'INBOUND' | 'OUTBOUND'; from: string; to: string; subject: string; body: string; status: 'SENDING' | 'SENT' | 'FAILED' | 'RECEIVED'; error: string | null; createdAt: string; template: string | null }
+export interface EmailMessageDto { id: number; direction: 'INBOUND' | 'OUTBOUND'; from: string; to: string; subject: string; body: string; status: 'SENDING' | 'SENT' | 'FAILED' | 'RECEIVED'; error: string | null; createdAt: string; template: string | null; quoted: string | null; hasHtml: boolean; attachments: EmailAttachmentDto[] }
+export interface EmailAttachmentDto { id: number; name: string; contentType: string; size: number; dangerous: boolean }
 export interface EmailTemplateOption { key: string; name: string }
 export interface EmailTemplateField { key: string; label: string; type: 'text' | 'url' | 'date' | 'time' | 'select'; value: string; required: boolean; missing: boolean; options: string[] }
 export interface EmailPreviewResult { template: string; name: string; subject: string; html: string; text: string; fields: EmailTemplateField[]; missing: string[]; warning: string | null }
@@ -2865,7 +2866,7 @@ export interface LeadOutlook {
   upcoming: { services: string | null; startAt: string; technician: string | null; price: number | null }[];
 }
 export interface LeadSpend { total: number; tips: number; visits: number; firstVisit: string | null; lastVisit: string | null; nextAppointment: string | null }
-export interface LeadDirectEmail { id: number; direction: 'IN' | 'OUT'; from: string; to: string; subject: string; body: string; status: string; at: string; threadKey: string }
+export interface LeadDirectEmail { id: number; direction: 'IN' | 'OUT'; from: string; to: string; subject: string; body: string; status: string; at: string; threadKey: string; quoted: string | null; attachments: EmailAttachmentDto[] }
 export interface LeadEmail { id: number; kind: string; sentAt: string; openedAt: string | null; clickedAt: string | null; hasContent: boolean }
 
 export type FunnelState = 'ACTIVE' | 'PAUSED' | 'STOPPED' | 'FINISHED' | 'NOT_APPLIED';
