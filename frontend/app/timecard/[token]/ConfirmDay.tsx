@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { hhmm, hrs, type DayView } from '../../lib/timecards';
 import BreakQuestions, { complete, initStates, toPayload, type QState } from '../../timecards/BreakQuestions';
+import DayEditor from '../../timecards/DayEditor';
 
 export default function ConfirmDay({ token }: { token: string }) {
   const [day, setDay] = useState<DayView | null>(null);
@@ -21,6 +22,21 @@ export default function ConfirmDay({ token }: { token: string }) {
       })
       .catch((e: Error) => setError(e.message));
   }, [token]);
+
+  const base = `/api/public-timecards/${encodeURIComponent(token)}`;
+  async function post(path: string, body: object): Promise<DayView> {
+    const r = await fetch(`${base}/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) {
+      let msg = r.status === 404 ? 'This link has expired. Open the salon app to confirm your hours.' : 'Could not save your hours.';
+      try {
+        msg = (await r.json()).message || msg;
+      } catch {
+        /* not JSON */
+      }
+      throw new Error(msg);
+    }
+    return (await r.json()) as DayView;
+  }
 
   async function confirm() {
     setBusy(true);
@@ -53,7 +69,20 @@ export default function ConfirmDay({ token }: { token: string }) {
   if (day.status === 'VOIDED') {
     return <p className="rounded-lg bg-gray-50 p-4 text-sm text-gray-700">This shift for {day.date} was cancelled. Nothing to confirm.</p>;
   }
-  if (done || day.status === 'WORKER_CONFIRMED' || day.status === 'APPROVED') {
+  const approved = day.status === 'APPROVED' || day.status === 'CONFIRMED_PENDING_WRITE';
+  if (day.source === 'DRAFT' && !approved) {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date());
+    return (
+      <div className="space-y-3">
+        <h1 className="text-xl font-semibold">Confirm your hours</h1>
+        <p className="text-sm text-gray-600">{day.date}</p>
+        <DayEditor lang="EN" day={day} isToday={day.date === today} waiverSigned={false}
+          save={(blocks, removed) => post('blocks', { date: day.date, blocks, removed })}
+          submit={(body) => post('confirm', body)} />
+      </div>
+    );
+  }
+  if (done || day.status === 'WORKER_CONFIRMED' || approved) {
     return <p className="rounded-lg bg-green-50 p-4 text-sm text-green-800">Thank you, your hours for {day.date} are confirmed.</p>;
   }
 

@@ -4,7 +4,11 @@ import { t } from './i18n';
 export type Brk = { start: string; end: string; kind: string };
 export type Card = { start: string; end: string; breaks: Brk[] };
 export type Finding = { code: string; severity: 'INFO' | 'WARNING' | 'ALERT'; minutes: number; message: string };
-export type BreakQuestion = { kind: 'MEAL' | 'REST'; index: number; assumedStart: string | null; assumedEnd: string | null };
+export type BreakQuestion = { kind: 'MEAL' | 'REST'; index: number; assumedStart: string | null; assumedEnd: string | null; stretchStart?: string | null; stretchEnd?: string | null };
+export type BlockView = { key: string; start: string; end: string; kind: string; label: string | null; client: string | null; scheduledStart: string | null; scheduledEnd: string | null };
+export type BlockInput = { key: string; start: string; end: string; label: string | null };
+export type Span = { start: string; end: string };
+export type Obvious = { mealPause: Span | null; restsRequired: number; restsCovered: number; restPauses: Span[]; nothingToAsk: boolean };
 export type Answer = { kind: 'MEAL' | 'REST'; index: number; answer: 'YES' | 'NO' | 'DIFF'; start: string | null; end: string | null; reason: string | null };
 export type Pattern = { providerId: number; name: string; flaggedDays: number; level: 'NONE' | 'YELLOW' | 'RED' };
 export type DayView = {
@@ -35,6 +39,9 @@ export type DayView = {
   needsAttention: boolean;
   attentionReasons: string[];
   workerAnswers: Answer[];
+  blocks: BlockView[];
+  removedBlocks: BlockView[];
+  obvious: Obvious | null;
 };
 export type Approver = { userId: number; username: string; email: string | null; role: string };
 export type ProviderSetup = {

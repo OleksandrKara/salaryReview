@@ -49,23 +49,29 @@ public class TimecardReviewService {
 
     // ---- worker ----
 
+    /** Keeps the worker's times without confirming the day. Any change puts the day back to unconfirmed. */
+    public DayView saveBlocks(Long businessId, Long providerId, BlocksRequest req) {
+        requireW2(businessId, providerId);
+        LocalDate date = workDate(req.date());
+        DayCalc c = days.calc(businessId, providerId, date);
+        requireEditable(c);
+        storeBlocks(businessId, providerId, date, c, requestedBlocks(businessId, c, date, req.blocks(), req.removed()));
+        return days.view(businessId, providerId, date, false);
+    }
+
     public DayView submit(Long businessId, Long providerId, SubmitRequest req) {
         requireW2(businessId, providerId);
-        LocalDate date = parseDate(req.date());
-        if (date.isAfter(LocalDate.now(TimecardDayService.RULES.zone()))) {
-            throw bad("Cannot confirm a future day");
-        }
+        LocalDate date = workDate(req.date());
         DayCalc c = days.calc(businessId, providerId, date);
+        if (req.blocks() != null) return submitBlocks(businessId, providerId, date, c, req);
         List<DayTimecard> cards = c.timecards();
         if (c.source().equals("NONE") || c.source().equals("VOIDED")) {
             if (req.start() == null || req.end() == null) throw bad("No work recorded for this day");
             if (req.note() == null || req.note().isBlank()) throw bad("A note is required for a manually added shift");
             cards = List.of(new DayTimecard(new TimeSpan(Instant.parse(req.start()), Instant.parse(req.end())), List.of()));
         }
-        if ("APPROVED".equals(c.status())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "This day is already approved. Ask your manager to reopen it or to adjust the hours");
-        }
+        requireEditable(c);
+        requireDayOver(c, date);
         if (c.source().equals("SQUARE") && (req.start() != null || req.end() != null)) {
             TimeSpan sq = cards.get(0).span();
             boolean same = (req.start() == null || Instant.parse(req.start()).equals(sq.start()))
@@ -79,17 +85,60 @@ public class TimecardReviewService {
             cards = applyEdits(cards, req);
             proposed = TimecardDayService.proposedJson(cards);
         }
+        return confirm(businessId, providerId, date, c, req, mode, cards, proposed, null);
+    }
+
+    /** Times first, break questions second: without answers only the times are saved and the questions returned. */
+    private DayView submitBlocks(Long businessId, Long providerId, LocalDate date, DayCalc c, SubmitRequest req) {
+        requireEditable(c);
+        requireDayOver(c, date);
+        TimecardBlocks.Saved saved = requestedBlocks(businessId, c, date, req.blocks(), req.removed());
+        if (saved.blocks().isEmpty() && (req.note() == null || req.note().isBlank())) {
+            throw bad("Add a note to say why there were no hours this day");
+        }
+        if ((c.source().equals("NONE") || c.source().equals("VOIDED"))
+                && (req.note() == null || req.note().isBlank())) {
+            throw bad("A note is required for a manually added shift");
+        }
+        storeBlocks(businessId, providerId, date, c, saved);
+        List<DayTimecard> cards = TimecardBlocks.toCards(saved.blocks());
+        return confirm(businessId, providerId, date, c, req, "DRAFT", cards, TimecardDayService.proposedJson(cards),
+                TimecardBlocks.json(saved));
+    }
+
+    private DayView confirm(Long businessId, Long providerId, LocalDate date, DayCalc c, SubmitRequest req,
+                            String mode, List<DayTimecard> cards, String proposed, String blocksJson) {
         boolean waiver = Boolean.TRUE.equals(req.mealWaiver());
         if (waiver && !days.activeWaiver(businessId, providerId)) throw bad("Sign the meal waiver first");
         boolean waiverEff = waiver || days.waiverAppliesOn(businessId, providerId, date);
-        boolean generated = c.generatedBreaks() && mode.equals("DRAFT");
+        // Square days confirmed under the earlier rules keep them; everything else is judged by the pauses.
+        boolean usesBlocks = req.blocks() != null || c.review() == null || c.review().usesBlocks();
         List<AnswerDto> answers = req.answers() == null ? List.of() : req.answers();
-        long paid0 = days.paidMinutesOf(cards, date, c.rateCents());
-        List<BreakQuestionDto> questions = days.breakQuestions(cards,
-                days.analyze(providerId, cards, date, c.rateCents(), generated, waiverEff), paid0, generated, waiverEff);
+        boolean manualShift = req.blocks() == null && (c.source().equals("NONE") || c.source().equals("VOIDED"));
+        if (usesBlocks && c.source().equals("SQUARE")) {
+            // Questions are read from the timecard itself, not from breaks added by earlier answers.
+            cards = days.mirrorCards(businessId, providerId, date).isEmpty() ? cards
+                    : days.mirrorCards(businessId, providerId, date);
+        }
+        List<BreakQuestionDto> questions;
+        if (usesBlocks) {
+            questions = days.questionsFor(providerId, cards, date, c.rateCents(), waiverEff, null);
+        } else {
+            boolean generated = c.generatedBreaks() && mode.equals("DRAFT");
+            long paid0 = days.paidMinutesOf(cards, date, c.rateCents());
+            questions = days.breakQuestions(cards,
+                    days.analyze(providerId, cards, date, c.rateCents(), generated, waiverEff), paid0, generated, waiverEff);
+        }
+        // Step two has not happened yet: hand the questions back instead of failing.
+        if (req.blocks() != null && !questions.isEmpty() && answers.isEmpty()) {
+            if (req.note() != null) {
+                jdbc.update("UPDATE timecard_review SET note = ? WHERE business_id = ? AND provider_id = ? AND work_date = ?",
+                        req.note(), businessId, providerId, java.sql.Date.valueOf(date));
+            }
+            return days.view(businessId, providerId, date, false);
+        }
         String confirmedJson = null;
         String answersJson = null;
-        boolean manualShift = c.source().equals("NONE") || c.source().equals("VOIDED");
         if (!questions.isEmpty() && !(manualShift && answers.isEmpty())) {
             List<AnswerDto> kept = new ArrayList<>();
             List<TimecardBreak> asked = new ArrayList<>();
@@ -106,7 +155,8 @@ public class TimecardReviewService {
             for (DayTimecard card : cards) {
                 for (TimecardBreak b : card.breaks()) {
                     String k = b.kind() == BreakKind.UNPAID ? "MEAL" : "REST";
-                    if (!askedKinds.contains(k)) all.add(b);
+                    // Pauses seen in the times are facts and stay, whatever was asked about the rest of the day.
+                    if (usesBlocks || !askedKinds.contains(k)) all.add(b);
                 }
             }
             all.addAll(asked);
@@ -115,30 +165,161 @@ public class TimecardReviewService {
             answersJson = TimecardDayService.answersJson(kept);
             cards = TimecardDayService.applyConfirmed(cards, confirmedJson);
             if (mode.equals("DRAFT")) proposed = TimecardDayService.proposedJson(cards);
-            DayAnalysis after = days.analyze(providerId, cards, date, c.rateCents(), false, waiverEff);
-            List<BreakQuestionDto> residual = days.breakQuestions(cards, after,
-                    days.paidMinutesOf(cards, date, c.rateCents()), false, waiverEff);
-            for (BreakQuestionDto q : residual) {
-                boolean covered = kept.stream().anyMatch(x -> q.kind().equals(x.kind()) && q.index() == x.index());
-                if (!covered) throw bad("Answer the break questions");
+            if (!usesBlocks) {
+                DayAnalysis after = days.analyze(providerId, cards, date, c.rateCents(), false, waiverEff);
+                List<BreakQuestionDto> residual = days.breakQuestions(cards, after,
+                        days.paidMinutesOf(cards, date, c.rateCents()), false, waiverEff);
+                for (BreakQuestionDto q : residual) {
+                    boolean covered = kept.stream().anyMatch(x -> q.kind().equals(x.kind()) && q.index() == x.index());
+                    if (!covered) throw bad("Answer the break questions");
+                }
             }
         }
-        long paid = days.paidMinutesOf(cards, date, c.rateCents());
+        long paid = cards.isEmpty() ? 0 : days.paidMinutesOf(cards, date, c.rateCents());
         if (waiver && paid > TimecardDayService.RULES.mealWaiverMaxMinutes()) {
             throw bad("A meal waiver is only allowed on days up to 6 hours");
         }
-        boolean rests = Boolean.TRUE.equals(req.restsTaken());
+        boolean rests = !usesBlocks && Boolean.TRUE.equals(req.restsTaken());
         long id = ensureReview(businessId, providerId, date, mode);
         String before = snapshot(id);
         jdbc.update("UPDATE timecard_review SET mode = ?, status = 'WORKER_CONFIRMED', proposed_json = ?, meal_waiver = ?, "
                         + "rest_confirmed = ?, note = ?, worker_confirmed_at = now() WHERE id = ? AND business_id = ?",
                 mode, proposed, waiver, rests, req.note(), id, businessId);
-        if (confirmedJson != null) {
+        if (usesBlocks) {
+            // A Square day gets its blocks recorded too, so it keeps being judged by its pauses after confirmation.
+            String blocks = blocksJson == null && c.source().equals("SQUARE")
+                    ? TimecardBlocks.json(new TimecardBlocks.Saved(c.blocks(), List.of())) : blocksJson;
+            ObviousBreaks.Rests plan = cards.isEmpty() ? null : ObviousBreaks.plan(cards,
+                    paid, TimecardDayService.answeredSpans(answersJson), TimecardDayService.RULES);
+            jdbc.update("UPDATE timecard_review SET confirmed_breaks_json = ?, break_answers_json = ?, "
+                            + "break_obvious_json = ?, blocks_json = COALESCE(?, blocks_json) WHERE id = ? AND business_id = ?",
+                    confirmedJson, answersJson, obviousJson(plan, questions.size()), blocks, id, businessId);
+        } else if (confirmedJson != null) {
             jdbc.update("UPDATE timecard_review SET confirmed_breaks_json = ?, break_answers_json = ? "
                     + "WHERE id = ? AND business_id = ?", confirmedJson, answersJson, id, businessId);
         }
         audit(businessId, id, "provider:" + providerId, "WORKER_CONFIRM", before, snapshot(id));
         return days.view(businessId, providerId, date, false);
+    }
+
+    /** What the audit trail keeps about breaks nobody had to be asked about. */
+    static String obviousJson(ObviousBreaks.Rests plan, int questionsAsked) {
+        if (plan == null) return null;
+        ObjectNode root = MAPPER.createObjectNode();
+        root.put("questionsAsked", questionsAsked);
+        if (plan.mealPause() != null) putSpan(root.putObject("mealPause"), plan.mealPause());
+        root.put("restsRequired", plan.restsRequired());
+        root.put("restsCoveredByPauses", plan.restsCovered());
+        ArrayNode pauses = root.putArray("restPauses");
+        plan.restPauses().forEach(p -> putSpan(pauses.addObject(), p));
+        return root.toString();
+    }
+
+    private static void putSpan(ObjectNode n, TimeSpan s) {
+        n.put("start", s.start().toString());
+        n.put("end", s.end().toString());
+    }
+
+    private LocalDate workDate(String value) {
+        LocalDate date = parseDate(value);
+        if (date.isAfter(LocalDate.now(TimecardDayService.RULES.zone()))) throw bad("Cannot confirm a future day");
+        return date;
+    }
+
+    private static void requireEditable(DayCalc c) {
+        if ("APPROVED".equals(c.status()) || "CONFIRMED_PENDING_WRITE".equals(c.status())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "This day is already approved. Ask your manager to reopen it or to adjust the hours");
+        }
+    }
+
+    /** Today can be confirmed only once the last appointment of the day has started. */
+    private static void requireDayOver(DayCalc c, LocalDate date) {
+        Instant now = Instant.now();
+        if (!date.equals(LocalDate.ofInstant(now, TimecardDayService.RULES.zone()))) return;
+        c.appointments().stream()
+                .filter(a -> a.status() != AppointmentStatus.CANCELLED && a.span().start().isAfter(now))
+                .findFirst().ifPresent(a -> {
+                    throw bad("You still have an appointment at " + java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+                            .format(a.span().start().atZone(TimecardDayService.RULES.zone()))
+                            + " today. Confirm the day after it");
+                });
+    }
+
+    /** Validates what the client sent. Names of appointment blocks come from the server, never from the client. */
+    private TimecardBlocks.Saved requestedBlocks(Long businessId, DayCalc c, LocalDate date, List<BlockInput> in,
+                                                 List<String> removed) {
+        if (c.source().equals("SQUARE")) throw bad("These hours come from Square. Ask your manager to adjust them");
+        Instant now = Instant.now();
+        boolean today = date.equals(LocalDate.ofInstant(now, TimecardDayService.RULES.zone()));
+        // Times of today may run up to the usual padding past this moment, never further.
+        return buildBlocks(businessId, c, date, in, removed, today ? now : null,
+                today ? now.plusSeconds(TimecardDayService.RULES.padMinutes() * 60L) : null);
+    }
+
+    private TimecardBlocks.Saved buildBlocks(Long businessId, DayCalc c, LocalDate date, List<BlockInput> in,
+                                             List<String> removed, Instant latestStart, Instant latestEnd) {
+        if (in == null) throw bad("Times are required");
+        if (in.size() > TimecardBlocks.MAX_BLOCKS) throw bad("Too many time blocks");
+        java.util.Map<String, TimecardBlocks.Block> known = new java.util.HashMap<>();
+        c.draft().forEach(b -> known.put(b.key(), b));
+        c.blocks().forEach(b -> known.put(b.key(), b));
+        TimecardDayService.Labels labels = days.labels(businessId, c);
+        List<TimecardBlocks.Block> blocks = new ArrayList<>();
+        for (BlockInput b : in) {
+            if (b.key() == null || b.key().isBlank() || b.key().length() > 100) throw bad("Invalid time block");
+            Instant start;
+            Instant end;
+            try {
+                start = Instant.parse(b.start());
+                end = Instant.parse(b.end());
+            } catch (RuntimeException e) {
+                throw bad("Enter both the start and the end of every block");
+            }
+            if (!end.isAfter(start)) throw bad("End must be after start");
+            TimecardBlocks.Block base = known.get(b.key());
+            String label = base == null ? (b.label() == null || b.label().isBlank() ? null : b.label().trim()) : base.label();
+            if (label != null && label.length() > TimecardBlocks.MAX_LABEL) throw bad("The block name is too long");
+            String client = base == null ? null : base.client();
+            String[] named = labels == null ? null : labels.byKey().get(b.key());
+            if (named != null) {
+                label = named[0] != null ? named[0] : label;
+                client = named[1] != null ? named[1] : client;
+            }
+            blocks.add(new TimecardBlocks.Block(b.key(), start, end,
+                    base == null ? TimecardBlocks.CUSTOM : base.kind(), label, client));
+        }
+        blocks.sort(Comparator.comparing(TimecardBlocks.Block::start));
+        String problem = TimecardBlocks.problem(blocks, date, TimecardDayService.RULES.zone(), latestStart, latestEnd);
+        if (problem != null) throw bad(problem);
+        java.util.Set<String> present = new java.util.HashSet<>();
+        blocks.forEach(b -> present.add(b.key()));
+        java.util.LinkedHashSet<String> gone = new java.util.LinkedHashSet<>();
+        if (removed != null) removed.stream().filter(known::containsKey).forEach(gone::add);
+        // An appointment block that was left out is a removed one, or it would come back on the next load.
+        c.draft().forEach(d -> gone.add(d.key()));
+        gone.removeAll(present);
+        return new TimecardBlocks.Saved(blocks, new ArrayList<>(gone));
+    }
+
+    private void storeBlocks(Long businessId, Long providerId, LocalDate date, DayCalc c, TimecardBlocks.Saved saved) {
+        boolean stored = c.review() != null && c.review().blocksJson() != null;
+        TimecardBlocks.Saved current = stored ? TimecardBlocks.parse(c.review().blocksJson())
+                : new TimecardBlocks.Saved(c.blocks(), List.of());
+        if (TimecardBlocks.sameTimes(current, saved) && (stored || c.source().equals("DRAFT"))) {
+            if (stored) return;
+            // Unchanged pre-filled times: remember them, but the day's state stays as it is.
+            if (c.review() != null && !"PROPOSED".equals(c.status())) return;
+        }
+        long id = ensureReview(businessId, providerId, date, "DRAFT");
+        String before = snapshot(id);
+        jdbc.update("UPDATE timecard_review SET mode = 'DRAFT', status = 'PROPOSED', blocks_json = ?, proposed_json = ?, "
+                        + "confirmed_breaks_json = NULL, break_answers_json = NULL, break_obvious_json = NULL, "
+                        + "meal_waiver = FALSE, rest_confirmed = FALSE, worker_confirmed_at = NULL, voided_at = NULL, "
+                        + "voided_by = NULL, void_reason = NULL WHERE id = ? AND business_id = ?",
+                TimecardBlocks.json(saved), TimecardDayService.proposedJson(TimecardBlocks.toCards(saved.blocks())),
+                id, businessId);
+        audit(businessId, id, "provider:" + providerId, "WORKER_TIMES", before, snapshot(id));
     }
 
     /** Turns one worker answer into the break it confirms (or none), enforcing the reason rule. */
@@ -255,6 +436,9 @@ public class TimecardReviewService {
         DayCalc c = days.calc(businessId, providerId, date);
         if (c.source().equals("NONE")) throw bad("No work recorded for this day");
         if (c.rateCents() == null) throw bad("No hourly rate set for this day");
+        if (c.source().equals("DRAFT") && c.timecards().isEmpty()) {
+            throw bad("There are no hours on this day. Cancel the shift instead");
+        }
         String status = c.status();
         if (c.source().equals("DRAFT") && !"WORKER_CONFIRMED".equals(status) && !"CONFIRMED_PENDING_WRITE".equals(status)
                 && !onBehalf) {
@@ -295,6 +479,11 @@ public class TimecardReviewService {
                 version = v.stream().mapToInt(o -> (Integer) o[1]).max().orElse(0);
             }
         }
+        // A day approved while its pauses count as breaks keeps being judged that way.
+        if (c.rests() != null) {
+            jdbc.update("UPDATE timecard_review SET blocks_json = COALESCE(blocks_json, ?) WHERE id = ? AND business_id = ?",
+                    TimecardBlocks.json(new TimecardBlocks.Saved(c.blocks(), List.of())), id, businessId);
+        }
         if (writeFailed) {
             jdbc.update("UPDATE timecard_review SET status = 'CONFIRMED_PENDING_WRITE', approved_by_user_id = ?, approved_at = now() "
                     + "WHERE id = ? AND business_id = ?", userId, id, businessId);
@@ -315,6 +504,30 @@ public class TimecardReviewService {
     public DayView adjust(Long businessId, Long userId, String role, Long providerId, LocalDate date,
                           String startIso, String endIso, String note) {
         return adjust(businessId, userId, role, providerId, date, startIso, endIso, note, null);
+    }
+
+    /**
+     * The approver's correction in the block format: the day runs from the first block to the last, the pauses
+     * between blocks are its unpaid breaks, and {@code rests} are the paid rests actually taken inside them.
+     */
+    public DayView adjustBlocks(Long businessId, Long userId, String role, Long providerId, LocalDate date,
+                                List<BlockInput> in, List<TimecardBreak> rests, String note) {
+        requireW2(businessId, providerId);
+        requireApprover(businessId, userId, role, providerId);
+        if (in == null || in.isEmpty()) throw bad("Keep at least one block, or cancel the shift");
+        DayCalc c = days.calc(businessId, providerId, date);
+        TimecardBlocks.Saved saved = buildBlocks(businessId, c, date, in, null, null, null);
+        DayTimecard card = TimecardBlocks.toCards(saved.blocks()).get(0);
+        List<TimecardBreak> breaks = new ArrayList<>(card.breaks());
+        if (rests != null) rests.stream().filter(b -> b.kind() == BreakKind.PAID_REST).forEach(breaks::add);
+        DayView view = adjust(businessId, userId, role, providerId, date, card.span().start().toString(),
+                card.span().end().toString(), note, breaks);
+        long id = ensureReview(businessId, providerId, date, "DRAFT");
+        String before = snapshot(id);
+        jdbc.update("UPDATE timecard_review SET blocks_json = ? WHERE id = ? AND business_id = ?",
+                TimecardBlocks.json(saved), id, businessId);
+        audit(businessId, id, "user:" + userId, "ADJUST_BLOCKS", before, snapshot(id));
+        return days.view(businessId, providerId, date, "OWNER".equals(role));
     }
 
     /** breaksEdit, when not null, replaces every break of the day: meals (UNPAID) and rests (PAID_REST). */
@@ -347,12 +560,14 @@ public class TimecardReviewService {
         if (c.source().equals("SQUARE")) {
             updateSquareTimecard(businessId, providerId, date, c, start, end, breaksEdit);
         } else {
-            List<DayTimecard> cards = applyEdits(c.timecards(), new SubmitRequest(date.toString(), start.toString(),
-                    end.toString(), null, null, null, null, null, null));
+            List<DayTimecard> cards;
             if (breaksEdit != null) {
                 List<TimecardBreak> sorted = new ArrayList<>(breaksEdit);
                 sorted.sort(Comparator.comparing(x -> x.span().start()));
-                cards = List.of(new DayTimecard(cards.get(0).span(), sorted));
+                cards = List.of(new DayTimecard(new TimeSpan(start, end), sorted));
+            } else {
+                cards = applyEdits(c.timecards(), new SubmitRequest(date.toString(), start.toString(),
+                        end.toString(), null, null, null, null, null, null));
             }
             jdbc.update("UPDATE timecard_review SET proposed_json = ? WHERE id = ? AND business_id = ?",
                     TimecardDayService.proposedJson(cards), id, businessId);
@@ -362,6 +577,9 @@ public class TimecardReviewService {
         if (breaksEdit != null) {
             jdbc.update("UPDATE timecard_review SET confirmed_breaks_json = NULL WHERE id = ? AND business_id = ?", id, businessId);
         }
+        // The stored blocks describe the old hours now; adjustBlocks writes the new ones after this.
+        jdbc.update("UPDATE timecard_review SET blocks_json = NULL, break_obvious_json = NULL WHERE id = ? AND business_id = ?",
+                id, businessId);
         audit(businessId, id, "user:" + userId, "ADJUST", before, snapshot(id));
         return days.view(businessId, providerId, date, "OWNER".equals(role));
     }
@@ -587,7 +805,7 @@ public class TimecardReviewService {
 
     private String snapshot(long reviewId) {
         List<String> r = jdbc.queryForList("SELECT row_to_json(t)::text FROM (SELECT mode, status, proposed_json, meal_waiver, "
-                + "rest_confirmed, rest_not_provided, note, square_timecard_id, square_version, void_reason, confirmed_breaks_json, break_answers_json FROM timecard_review "
+                + "rest_confirmed, rest_not_provided, note, square_timecard_id, square_version, void_reason, confirmed_breaks_json, break_answers_json, blocks_json, break_obvious_json FROM timecard_review "
                 + "WHERE id = ?) t", String.class, reviewId);
         return r.isEmpty() ? null : r.get(0);
     }

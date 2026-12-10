@@ -67,7 +67,7 @@ export default async function PageHeader({
       <DocTitle title={businessName ? `${title} - ${businessName}` : title} />
       {/* AdminMenu is fixed to the viewport corner, not this row — the right padding here just
           keeps a long title from running underneath it on narrow screens. */}
-      <h1 className="min-w-0 pr-44 text-xl sm:pr-32 font-semibold sm:text-2xl">
+      <h1 className="min-w-0 pr-44 text-xl max-[359px]:text-base max-[359px]:[overflow-wrap:anywhere] sm:pr-32 font-semibold sm:text-2xl">
         {title}
         {businessName && (
           <span className="font-normal text-gray-500 dark:text-gray-400"> - <span className="break-words">{businessName}</span></span>

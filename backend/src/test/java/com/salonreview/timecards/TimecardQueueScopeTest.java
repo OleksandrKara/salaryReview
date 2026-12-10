@@ -56,11 +56,21 @@ class TimecardQueueScopeTest {
 
     @Test
     void scopeAllReturnsApprovedDays() {
-        assertEquals(3, controller.queue(me, 3, "all").size());
+        assertEquals(4, controller.queue(me, 3, "all").size());
     }
 
     @Test
     void windowIsCappedAtSixtyDays() {
-        assertEquals(60, controller.queue(me, 500, "all").size());
+        assertEquals(61, controller.queue(me, 500, "all").size());
+    }
+
+    @Test
+    void todayJoinsTheQueueOnlyOnceConfirmed() {
+        DayView open = day("PROPOSED");
+        when(days.view(anyLong(), anyLong(), any(LocalDate.class), anyBoolean())).thenReturn(open);
+        assertEquals(3, controller.queue(me, 3, "all").size());
+        DayView confirmed = day("WORKER_CONFIRMED");
+        when(days.view(anyLong(), anyLong(), any(LocalDate.class), anyBoolean())).thenReturn(confirmed);
+        assertEquals(4, controller.queue(me, 3, "pending").size());
     }
 }
