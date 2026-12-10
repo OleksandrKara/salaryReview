@@ -4,8 +4,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.salonreview.square.SquareClientProvider;
+import com.salonreview.timecards.TimecardBlocks.Block;
+import com.salonreview.timecards.TimecardBlocks.Source;
 import com.salonreview.timecards.TimecardDtos.*;
 import com.salonreview.timecards.TimecardTypes.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -24,28 +30,56 @@ import java.util.Optional;
 @Service
 public class TimecardDayService {
 
+    private static final Logger log = LoggerFactory.getLogger(TimecardDayService.class);
     static final CaWageRules RULES = CaWageRules.defaults();
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final JdbcTemplate jdbc;
     private final CaWagePolicy policy;
-    private final TimecardDraftCalculator draftCalculator = new TimecardDraftCalculator(RULES);
+    private final SquareClientProvider squares;
 
-    public TimecardDayService(JdbcTemplate jdbc,
+    @Autowired
+    public TimecardDayService(JdbcTemplate jdbc, SquareClientProvider squares,
                               @Value("${timecards.split-shift.skip-premium:false}") boolean skipSplitShiftPremium) {
         this.jdbc = jdbc;
+        this.squares = squares;
         this.policy = new CaWagePolicy(RULES.withSkipSplitShiftPremium(skipSplitShiftPremium));
+    }
+
+    TimecardDayService(JdbcTemplate jdbc, boolean skipSplitShiftPremium) {
+        this(jdbc, null, skipSplitShiftPremium);
     }
 
     public record ReviewRow(long id, String mode, String status, String proposedJson, boolean mealWaiver,
                             boolean restConfirmed, boolean restNotProvided, String note, Integer squareVersion,
-                            String voidReason, String confirmedBreaksJson, String answersJson) {}
+                            String voidReason, String confirmedBreaksJson, String answersJson, String blocksJson) {
+        public ReviewRow(long id, String mode, String status, String proposedJson, boolean mealWaiver,
+                         boolean restConfirmed, boolean restNotProvided, String note, Integer squareVersion,
+                         String voidReason, String confirmedBreaksJson, String answersJson) {
+            this(id, mode, status, proposedJson, mealWaiver, restConfirmed, restNotProvided, note, squareVersion,
+                    voidReason, confirmedBreaksJson, answersJson, null);
+        }
+
+        /** Days whose break questions follow the pauses between blocks. Days confirmed before that keep their rules. */
+        boolean usesBlocks() {
+            return blocksJson != null || "PROPOSED".equals(status);
+        }
+    }
 
     /** Everything the policy and the summary need for one day. */
     public record DayCalc(LocalDate date, Long providerId, String source, List<DayTimecard> timecards,
                           List<DraftAppointment> appointments, DayAnalysis analysis, Integer rateCents,
                           ReviewRow review, String status, boolean changedInSquare, boolean waiverOnFile,
-                          boolean generatedBreaks) {
+                          boolean generatedBreaks, List<Block> blocks, List<Block> draft, ObviousBreaks.Rests rests,
+                          List<Source> sources) {
+        public DayCalc(LocalDate date, Long providerId, String source, List<DayTimecard> timecards,
+                       List<DraftAppointment> appointments, DayAnalysis analysis, Integer rateCents,
+                       ReviewRow review, String status, boolean changedInSquare, boolean waiverOnFile,
+                       boolean generatedBreaks) {
+            this(date, providerId, source, timecards, appointments, analysis, rateCents, review, status,
+                    changedInSquare, waiverOnFile, generatedBreaks, List.of(), List.of(), null, List.of());
+        }
+
         public long paidMinutes() {
             return analysis == null ? 0 : analysis.paidMinutes();
         }
@@ -60,44 +94,70 @@ public class TimecardDayService {
         ReviewRow review = review(businessId, providerId, date).orElse(null);
         Integer rate = rateOn(businessId, providerId, date);
         List<String> members = memberIds(providerId);
-        List<DraftAppointment> appts = appointments(businessId, members, date);
+        List<Appointment> booked = bookedAppointments(businessId, members, date);
+        List<DraftAppointment> appts = booked.stream()
+                .map(a -> new DraftAppointment(a.source().appointment(), a.source().status())).toList();
+        Instant now = Instant.now();
+        boolean today = date.equals(LocalDate.ofInstant(now, RULES.zone()));
+        // On the current day only appointments that have started can have been worked.
+        List<Source> sources = booked.stream().map(Appointment::source)
+                .filter(x -> !today || !x.appointment().start().isAfter(now)).toList();
+        List<Block> draft = TimecardBlocks.draft(sources, RULES);
+        TimecardBlocks.Saved saved = review == null || review.blocksJson() == null ? null
+                : TimecardBlocks.parse(review.blocksJson());
+        boolean untouched = review == null || "PROPOSED".equals(review.status());
 
         List<DayTimecard> cards = squareCards(businessId, providerId, date);
+        List<Block> blocks = null;
         String source;
         boolean generated = false;
         if (!cards.isEmpty()) {
             source = "SQUARE";
         } else if (review != null && "VOIDED".equals(review.status())) {
             source = "VOIDED";
-        } else if (review != null && review.proposedJson() != null) {
-            cards = parseProposed(review.proposedJson());
+        } else if (saved != null && untouched) {
+            blocks = TimecardBlocks.merge(saved, draft);
+            cards = TimecardBlocks.toCards(blocks);
             source = "DRAFT";
+        } else if (review != null && review.proposedJson() != null && !(untouched && !draft.isEmpty())) {
+            cards = parseProposed(review.proposedJson());
+            blocks = saved == null ? null : saved.blocks();
+            source = "DRAFT";
+        } else if (!draft.isEmpty()) {
+            blocks = draft;
+            cards = TimecardBlocks.toCards(draft);
+            source = "DRAFT";
+            generated = true;
         } else {
-            Optional<TimecardDraft> draft = draftCalculator.derive(date, appts);
-            if (draft.isPresent()) {
-                cards = List.of(draft.get().timecard());
-                source = "DRAFT";
-                generated = true;
-            } else {
-                source = "NONE";
-            }
+            source = "NONE";
         }
+        if (blocks == null) blocks = TimecardBlocks.fromCards(cards, draft);
 
         if (review != null && review.confirmedBreaksJson() != null && !cards.isEmpty()) {
             cards = applyConfirmed(cards, review.confirmedBreaksJson());
         }
-        List<DayTimecard> evidence = generated ? stripRests(cards) : cards;
         boolean waiverOnFile = waiverOverride != null ? waiverOverride : waiverAppliesOn(businessId, providerId, date);
         boolean mealWaiver = waiverOnFile || (waiverOverride == null && review != null && review.mealWaiver());
         boolean restNotProvided = review != null && review.restNotProvided();
         DayAnalysis analysis = null;
-        if (!evidence.isEmpty()) {
+        ObviousBreaks.Rests rests = null;
+        if (!cards.isEmpty()) {
             int r = rate == null ? 0 : rate;
             LocalDate ack = freeGapAckSignedAt(providerId);
-            analysis = policy.analyzeDay(new DayInput(date, evidence, mealWaiver, restNotProvided, 0, ack), r);
+            analysis = policy.analyzeDay(new DayInput(date, cards, mealWaiver, restNotProvided, 0, ack), r);
+            int covered = 0;
+            if (review == null || review.usesBlocks()) {
+                rests = ObviousBreaks.plan(cards, analysis.paidMinutes(),
+                        answeredSpans(review == null ? null : review.answersJson()), RULES);
+                // An approver's "rests were not provided" outranks anything read from the times.
+                if (!restNotProvided) covered = rests.restsCovered();
+            }
+            if (covered > 0) {
+                analysis = policy.analyzeDay(new DayInput(date, cards, mealWaiver, restNotProvided, covered, ack), r);
+            }
             if (review != null && review.restConfirmed() && analysis.restsRequired() > analysis.restsEvidenced()) {
-                analysis = policy.analyzeDay(new DayInput(date, evidence, mealWaiver, restNotProvided,
-                        analysis.restsRequired() - analysis.restsEvidenced(), ack), r);
+                analysis = policy.analyzeDay(new DayInput(date, cards, mealWaiver, restNotProvided,
+                        covered + analysis.restsRequired() - analysis.restsEvidenced(), ack), r);
             }
         }
 
@@ -116,7 +176,7 @@ public class TimecardDayService {
             }
         }
         return new DayCalc(date, providerId, source, cards, appts, analysis, rate, review, status, changed,
-                waiverOnFile, generated);
+                waiverOnFile, generated, blocks, draft, rests, booked.stream().map(Appointment::source).toList());
     }
 
     public int premiumCents(DayCalc c) {
@@ -152,9 +212,12 @@ public class TimecardDayService {
         List<AnswerDto> answers = parseAnswers(rv == null ? null : rv.answersJson());
         List<String> reasons = attentionReasons(c, a, answers);
         boolean editableDay = !"APPROVED".equals(c.status()) && !"VOIDED".equals(c.status()) && !"NONE".equals(c.source());
-        List<BreakQuestionDto> questions = editableDay && a != null
-                ? breakQuestions(c.timecards(), a, paid, c.generatedBreaks(), c.waiverOnFile() || (rv != null && rv.mealWaiver()))
-                : List.of();
+        boolean waiver = c.waiverOnFile() || (rv != null && rv.mealWaiver());
+        List<BreakQuestionDto> questions = !editableDay || a == null ? List.of()
+                : c.rests() != null ? questionsFor(providerId, c.timecards(), date, c.rateCents(), waiver,
+                        rv == null ? null : rv.answersJson())
+                : breakQuestions(c.timecards(), a, paid, c.generatedBreaks(), waiver);
+        Labels labels = labels(businessId, c);
         return new DayView(date.toString(), providerId, name, c.source(), c.status(), c.changedInSquare(),
                 cardDtos(c.timecards()), apptDtos(c.appointments()), paid, pay.regularMinutes(),
                 pay.overtimeMinutes(), pay.doubleTimeMinutes(),
@@ -162,7 +225,107 @@ public class TimecardDayService {
                 c.waiverOnFile(), rv == null ? null : rv.note(), findings,
                 money ? c.rateCents() : null, money ? payCents : null, money ? premium : null,
                 rv == null ? null : rv.voidReason(), questions, c.generatedBreaks() && !questions.isEmpty(),
-                !reasons.isEmpty(), reasons, answers);
+                !reasons.isEmpty(), reasons, answers, labels.blocks(c.blocks()), labels.blocks(removedBlocks(c)),
+                obviousDto(c, questions));
+    }
+
+    private static List<Block> removedBlocks(DayCalc c) {
+        if (c.review() == null || c.review().blocksJson() == null) return List.of();
+        List<String> removed = TimecardBlocks.parse(c.review().blocksJson()).removed();
+        return c.draft().stream().filter(d -> removed.contains(d.key())).toList();
+    }
+
+    private static ObviousDto obviousDto(DayCalc c, List<BreakQuestionDto> questions) {
+        ObviousBreaks.Rests r = c.rests();
+        if (r == null) return null;
+        return new ObviousDto(span(r.mealPause()), r.restsRequired(), r.restsCovered(),
+                r.restPauses().stream().map(TimecardDayService::span).toList(), questions.isEmpty());
+    }
+
+    private static SpanDto span(TimeSpan s) {
+        return s == null ? null : new SpanDto(s.start().toString(), s.end().toString());
+    }
+
+    /** Break questions for a day whose pauses speak for themselves. Answered breaks are set aside first. */
+    List<BreakQuestionDto> questionsFor(Long providerId, List<DayTimecard> cards, LocalDate date, Integer rate,
+                                        boolean waiver, String answersJson) {
+        java.util.Set<TimeSpan> answered = answeredSpans(answersJson);
+        List<DayTimecard> seen = cards.stream().map(card -> new DayTimecard(card.span(),
+                card.breaks().stream().filter(b -> !answered.contains(b.span())).toList())).toList();
+        if (seen.isEmpty()) return List.of();
+        DayAnalysis a = analyze(providerId, seen, date, rate, false, waiver);
+        ObviousBreaks.Rests rests = ObviousBreaks.plan(seen, a.paidMinutes(), java.util.Set.of(), RULES);
+        return ObviousBreaks.questions(seen, a, rests, waiver, RULES);
+    }
+
+    static java.util.Set<TimeSpan> answeredSpans(String answersJson) {
+        java.util.Set<TimeSpan> out = new java.util.HashSet<>();
+        for (AnswerDto a : parseAnswers(answersJson)) {
+            if (a.start() != null && a.end() != null) {
+                out.add(new TimeSpan(Instant.parse(a.start()), Instant.parse(a.end())));
+            }
+        }
+        return out;
+    }
+
+    // ---- block labels ----
+
+    record Labels(Map<String, Block> scheduled, Map<String, String[]> byKey) {
+        List<BlockDto> blocks(List<Block> blocks) {
+            List<BlockDto> out = new ArrayList<>();
+            for (Block b : blocks) {
+                String[] l = byKey.get(b.key());
+                Block s = scheduled.get(b.key());
+                out.add(new BlockDto(b.key(), b.start().toString(), b.end().toString(), b.kind(),
+                        l != null && l[0] != null ? l[0] : b.label(), l != null && l[1] != null ? l[1] : b.client(),
+                        s == null ? null : s.start().toString(), s == null ? null : s.end().toString()));
+            }
+            return out;
+        }
+    }
+
+    /** Service and client names as the appointment calendar shows them, keyed by block. */
+    Labels labels(Long businessId, DayCalc c) {
+        Map<String, Block> scheduled = new java.util.HashMap<>();
+        c.draft().forEach(d -> scheduled.put(d.key(), d));
+        java.util.Set<String> serviceIds = new java.util.LinkedHashSet<>();
+        java.util.Set<String> customerIds = new java.util.LinkedHashSet<>();
+        for (Source s : c.sources()) {
+            serviceIds.addAll(s.serviceIds());
+            if (s.customerId() != null) customerIds.add(s.customerId());
+        }
+        Map<String, String> services = Map.of();
+        if (squares != null && !serviceIds.isEmpty()) {
+            try {
+                services = squares.forBusiness(businessId).catalogNames(serviceIds);
+            } catch (RuntimeException e) {
+                log.warn("Service names unavailable for business {}: {}", businessId, e.toString());
+            }
+        }
+        Map<String, String> clients = clientNames(businessId, customerIds);
+        Map<String, String[]> byKey = new java.util.HashMap<>();
+        for (Source s : c.sources()) {
+            Map<String, String> names = services;
+            String label = s.serviceIds().stream().map(names::get).filter(java.util.Objects::nonNull)
+                    .collect(java.util.stream.Collectors.joining(", "));
+            byKey.put(s.key(), new String[] {label.isEmpty() ? null : label,
+                    s.customerId() == null ? null : clients.get(s.customerId())});
+        }
+        return new Labels(scheduled, byKey);
+    }
+
+    private Map<String, String> clientNames(Long businessId, java.util.Set<String> customerIds) {
+        Map<String, String> out = new java.util.HashMap<>();
+        for (String id : customerIds) {
+            jdbc.query("SELECT given_name, family_name FROM square_customer WHERE business_id = ? AND square_customer_id = "
+                            + "COALESCE((SELECT current_id FROM square_customer_alias WHERE business_id = ? AND old_id = ?), ?)",
+                    rs -> {
+                        String name = ((rs.getString(1) == null ? "" : rs.getString(1)) + " "
+                                + (rs.getString(2) == null ? "" : rs.getString(2))).trim();
+                        if (!name.isEmpty()) out.put(id, name);
+                    }, businessId, businessId, id, id);
+        }
+        return out;
     }
 
     // ---- break questions ----
@@ -320,11 +483,11 @@ public class TimecardDayService {
 
     public Optional<ReviewRow> review(Long businessId, Long providerId, LocalDate date) {
         List<ReviewRow> rows = jdbc.query("SELECT id, mode, status, proposed_json, meal_waiver, rest_confirmed, "
-                        + "rest_not_provided, note, square_version, void_reason, confirmed_breaks_json, break_answers_json FROM timecard_review "
+                        + "rest_not_provided, note, square_version, void_reason, confirmed_breaks_json, break_answers_json, blocks_json FROM timecard_review "
                         + "WHERE business_id = ? AND provider_id = ? AND work_date = ?",
                 (rs, i) -> new ReviewRow(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),
                         rs.getBoolean(5), rs.getBoolean(6), rs.getBoolean(7), rs.getString(8),
-                        (Integer) rs.getObject(9), rs.getString(10), rs.getString(11), rs.getString(12)),
+                        (Integer) rs.getObject(9), rs.getString(10), rs.getString(11), rs.getString(12), rs.getString(13)),
                 businessId, providerId, java.sql.Date.valueOf(date));
         return rows.stream().findFirst();
     }
@@ -405,37 +568,59 @@ public class TimecardDayService {
         return out;
     }
 
-    List<DraftAppointment> appointments(Long businessId, List<String> memberIds, LocalDate date) {
+    record Appointment(Source source) {}
+
+    /** The worker's own appointments of the day; consecutive segments of one booking are one entry. */
+    List<Appointment> bookedAppointments(Long businessId, List<String> memberIds, LocalDate date) {
         if (memberIds.isEmpty()) return List.of();
         ZoneId zone = RULES.zone();
         Instant from = date.atStartOfDay(zone).toInstant();
         Instant to = date.plusDays(1).atStartOfDay(zone).toInstant();
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT start_at, status, appointment_segments_json::text AS seg "
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT square_booking_id, square_customer_id, start_at, status, "
+                + "appointment_segments_json::text AS seg "
                 + "FROM square_booking WHERE business_id = ? AND start_at >= ? AND start_at < ? ORDER BY start_at",
                 businessId, Timestamp.from(from), Timestamp.from(to));
-        List<DraftAppointment> out = new ArrayList<>();
+        List<Appointment> out = new ArrayList<>();
         for (Map<String, Object> r : rows) {
             if (r.get("seg") == null) continue;
             Instant start = ((Timestamp) r.get("start_at")).toInstant();
             String st = String.valueOf(r.get("status"));
             AppointmentStatus status = "ACCEPTED".equals(st) ? AppointmentStatus.ACCEPTED
                     : "NO_SHOW".equals(st) ? AppointmentStatus.NO_SHOW : AppointmentStatus.CANCELLED;
+            String bookingId = String.valueOf(r.get("square_booking_id"));
+            String customer = (String) r.get("square_customer_id");
             try {
                 long offset = 0;
+                int part = 0;
+                TimeSpan open = null;
+                List<String> services = new ArrayList<>();
                 for (JsonNode seg : MAPPER.readTree((String) r.get("seg"))) {
                     long dur = seg.path("durationMinutes").asLong(0);
-                    if (memberIds.contains(seg.path("teamMemberId").asText())) {
+                    boolean mine = memberIds.contains(seg.path("teamMemberId").asText());
+                    if (mine) {
                         Instant s = start.plusSeconds(offset * 60);
-                        out.add(new DraftAppointment(new TimeSpan(s, s.plusSeconds(dur * 60)), status));
+                        Instant e = s.plusSeconds(dur * 60);
+                        open = open == null ? new TimeSpan(s, e) : new TimeSpan(open.start(), e);
+                        String service = seg.path("serviceVariationId").asText("");
+                        if (!service.isEmpty() && !services.contains(service)) services.add(service);
+                    } else if (open != null) {
+                        out.add(new Appointment(new Source(key(bookingId, part++), open, status, customer, services)));
+                        open = null;
+                        services = new ArrayList<>();
                     }
                     offset += dur;
                 }
+                if (open != null) out.add(new Appointment(new Source(key(bookingId, part), open, status, customer, services)));
             } catch (Exception ignored) {
                 // skip a booking with unreadable segments
             }
         }
-        out.sort(Comparator.comparing(a -> a.span().start()));
+        out.sort(Comparator.comparing(a -> a.source().appointment().start()));
         return out;
+    }
+
+    private static String key(String bookingId, int part) {
+        return part == 0 ? bookingId : bookingId + "#" + part;
     }
 
     // ---- proposed json ----

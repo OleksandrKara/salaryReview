@@ -5,6 +5,7 @@ import type { Language } from '../lib/types';
 import { t, tf } from '../lib/i18n';
 import VoidPanel from './VoidPanel';
 import AdjustPanel from './AdjustPanel';
+import ObviousNote from './ObviousNote';
 import { reasonLabel } from './BreakQuestions';
 import { type DayView, type Pattern, findingText, hhmm, hrs, tcFetch, usd } from '../lib/timecards';
 
@@ -72,6 +73,24 @@ function DayCard({ d, owner, lang, onChange, onFixed, fixed }: { d: DayView; own
         )}
         {card?.breaks.length ? ` · ${card.breaks.map((b) => `${b.kind === 'UNPAID' ? 'meal' : 'rest'} ${hhmm(b.start)}-${hhmm(b.end)}`).join(', ')}` : ''}
       </div>
+      {d.blocks?.length > 0 && (
+        <ul className="mt-1 flex flex-col gap-0.5 text-xs text-zinc-600">
+          {d.blocks.map((b) => (
+            <li key={b.key} className="flex min-w-0 gap-2">
+              <span className="shrink-0 tabular-nums">{hhmm(b.start)}-{hhmm(b.end)}</span>
+              <span className="min-w-0 break-words">
+                {[b.label ?? (b.kind === 'CUSTOM' ? t(lang, 'tbCustom') : null), b.client, b.kind === 'NO_SHOW' ? t(lang, 'tbNoShow') : null].filter(Boolean).join(' · ')}
+                {b.scheduledStart && b.scheduledEnd && (b.scheduledStart !== b.start || b.scheduledEnd !== b.end) && (
+                  <span className="text-amber-800"> ({t(lang, 'tbScheduled')} {hhmm(b.scheduledStart)}-{hhmm(b.scheduledEnd)})</span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {(d.removedBlocks?.length ?? 0) > 0 && (
+        <div className="mt-1 text-xs text-amber-800">{t(lang, 'tbRemoved')}: {d.removedBlocks.map((b) => [hhmm(b.start), b.label, b.client].filter(Boolean).join(' ')).join('; ')}</div>
+      )}
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-2 text-sm">
         <span>
         {t(lang, 'tcPaid')}: {hrs(d.paidMinutes)} {t(lang, 'tcHours')}
@@ -87,7 +106,7 @@ function DayCard({ d, owner, lang, onChange, onFixed, fixed }: { d: DayView; own
         )}
         {d.mealWaiver && <span className="text-zinc-600"> · {t(lang, 'tcMealWaivedTag')}</span>}
         </span>
-        {card && !adjusting && (d.source === 'SQUARE' || d.source === 'DRAFT') && (
+        {!adjusting && (d.source === 'SQUARE' || d.source === 'DRAFT') && (
           <button disabled={busy} onClick={() => setAdjusting(true)} className="min-h-[44px] w-full rounded border border-zinc-400 min-h-[44px] px-3 py-1.5 text-sm disabled:opacity-50 sm:w-auto">
             {t(lang, 'tcAdjust')}
           </button>
@@ -114,6 +133,7 @@ function DayCard({ d, owner, lang, onChange, onFixed, fixed }: { d: DayView; own
           {t(lang, 'tcWorkerSaid')} ({t(lang, a.kind === 'MEAL' ? 'tcBqMeal' : 'tcBqRest')}): {reasonLabel(lang, a.reason)}
         </div>
       ))}
+      {d.status !== 'PROPOSED' && <div className="mt-2"><ObviousNote lang={lang} day={d} /></div>}
       {fixed && d.status === 'NEEDS_REVIEW' && <div className="mt-2 rounded bg-amber-50 px-2 py-1.5 text-sm text-amber-900">{t(lang, 'tcFixedNotice')}</div>}
       {d.note && <div className="mt-1 text-sm italic text-zinc-600">{d.note}</div>}
       {d.findings.length > 0 && (
@@ -155,11 +175,13 @@ function DayCard({ d, owner, lang, onChange, onFixed, fixed }: { d: DayView; own
         </label>
       </div>
       {d.source === 'SQUARE' && <div className="mt-2 text-xs text-zinc-500">{t(lang, 'tcVoidSquare')}</div>}
-      {adjusting && card && (
-        <AdjustPanel lang={lang} date={d.date} start={card.start} end={card.end} fromSquare={d.source === 'SQUARE'} meals={card.breaks} busy={busy} err={err}
+      {adjusting && (
+        <AdjustPanel lang={lang} day={d} busy={busy} err={err}
           onClose={() => setAdjusting(false)}
-          onConfirm={async (start, end, note, breaks) => {
-            if (await post('adjust', { ...base, start, end, note, breaks })) {
+          onConfirm={async (blocks, note, breaks) => {
+            const first = blocks[0];
+            const last = blocks[blocks.length - 1];
+            if (await post('adjust', { ...base, start: first.start, end: last.end, note, blocks, breaks })) {
               setAdjusting(false);
               onFixed?.(d);
             }

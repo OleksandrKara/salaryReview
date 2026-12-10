@@ -5,6 +5,7 @@ import type { Language } from '../lib/types';
 import { t, tf } from '../lib/i18n';
 import VoidPanel from '../timecards/VoidPanel';
 import BreakQuestions, { complete, initStates, toPayload } from '../timecards/BreakQuestions';
+import DayEditor from '../timecards/DayEditor';
 import { type DayView, type ProviderSummary, type Waiver, findingText, hhmm, hrs, laToIso, tcFetch, usd } from '../lib/timecards';
 
 type Earnings = { from: string; to: string; timeBased: ProviderSummary; commissionComparisonCents: number | null };
@@ -54,17 +55,17 @@ function weekday(date: string, lang: Language) {
 function DayRow({ d, tone, waiverSigned, lang, open, onToggle, onDone }: {
   d: DayView; tone: Tone; waiverSigned: boolean; lang: Language; open: boolean; onToggle: () => void; onDone: () => void;
 }) {
+  const approved = d.status === 'APPROVED' || d.status === 'CONFIRMED_PENDING_WRITE';
+  // Days still in our app are edited block by block, today included. Square days are only confirmed here.
+  const blocks = d.source === 'DRAFT' && !approved;
+  const locked = approved || (tone === 'today' && !blocks);
   const card = d.timecards[0];
-  const [start, setStart] = useState(card ? hhmm(card.start) : '');
-  const [end, setEnd] = useState(card ? hhmm(card.end) : '');
   const [qs, setQs] = useState(() => initStates(d.breakQuestions ?? [], d.workerAnswers ?? []));
   const [waiver, setWaiver] = useState(d.mealWaiver);
   const [note, setNote] = useState(d.note ?? '');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [voiding, setVoiding] = useState(false);
-  const locked = d.status === 'APPROVED' || tone === 'today';
-  const editable = d.source === 'DRAFT' && !locked;
   const voided = d.source === 'VOIDED';
   const manual = d.source === 'DRAFT' && d.appointments.length === 0 && d.status !== 'APPROVED' && tone !== 'today';
   const { wd, md } = weekday(d.date, lang);
@@ -73,7 +74,8 @@ function DayRow({ d, tone, waiverSigned, lang, open, onToggle, onDone }: {
   const shownIdx = (d.breakQuestions ?? []).map((q, i) => i).filter((i) => !(waived && d.breakQuestions[i].kind === 'MEAL'));
   const shownQs = shownIdx.map((i) => d.breakQuestions[i]);
   const shownStates = shownIdx.map((i) => qs[i]);
-  const ready = complete(shownStates);
+  // The block editor keeps its own answers; these are for days that are only confirmed here.
+  const ready = !blocks && complete(shownStates);
 
   const withdraw = async (reason: string) => {
     setBusy(true);
@@ -94,7 +96,6 @@ function DayRow({ d, tone, waiverSigned, lang, open, onToggle, onDone }: {
     try {
       await tcFetch<DayView>('me/submit', 'POST', {
         date: d.date,
-        ...(editable && start && end ? { start: laToIso(d.date, start), end: laToIso(d.date, end) } : {}),
         mealWaiver: waiver,
         restsTaken: shownQs.every((q) => q.kind !== 'REST') || shownStates.filter((x) => x.kind === 'REST').every((x) => x.answer !== 'NO'),
         answers: toPayload(d.date, shownStates),
@@ -126,8 +127,8 @@ function DayRow({ d, tone, waiverSigned, lang, open, onToggle, onDone }: {
         <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ring-1 ${TONE[tone].chip}`}>{label(tone, lang)}</span>
       </button>
       {open && (
-        <div className="flex flex-col gap-3 border-t border-zinc-100 px-3 py-3 text-sm">
-          {d.timecards.flatMap((c) => c.breaks).length > 0 && (
+        <div className={`flex flex-col gap-3 border-t border-zinc-100 py-3 text-sm ${blocks ? 'px-2 sm:px-3' : 'px-3'}`}>
+          {!blocks && d.timecards.flatMap((c) => c.breaks).length > 0 && (
             <div className="text-xs text-zinc-600">
               {t(lang, 'payBreaks')}:{' '}
               {d.timecards.flatMap((c) => c.breaks).map((b) => `${b.kind === 'UNPAID' ? t(lang, 'payMeal') : t(lang, 'payRest')} ${hhmm(b.start)}–${hhmm(b.end)}`).join(', ')}
@@ -143,14 +144,19 @@ function DayRow({ d, tone, waiverSigned, lang, open, onToggle, onDone }: {
             </div>
           ) : locked ? (
             tone === 'approved' && <div className="text-xs text-zinc-500">{t(lang, 'payLocked')}</div>
+          ) : blocks ? (
+            <>
+              <DayEditor lang={lang} day={d} isToday={tone === 'today'} waiverSigned={waiverSigned}
+                save={(rows, removed) => tcFetch<DayView>('me/blocks', 'POST', { date: d.date, blocks: rows, removed })}
+                submit={(body) => tcFetch<DayView>('me/submit', 'POST', { date: d.date, ...body })}
+                onChanged={onDone} />
+              {manual && !voiding && (
+                <button type="button" disabled={busy} onClick={() => setVoiding(true)} className="min-h-[44px] w-full rounded-md border border-red-300 px-4 py-2.5 text-sm text-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-50 sm:w-auto">{t(lang, 'payWithdraw')}</button>
+              )}
+              {voiding && <VoidPanel lang={lang} hint={t(lang, 'payWithdrawHint')} busy={busy} err={err} onClose={() => setVoiding(false)} onConfirm={withdraw} />}
+            </>
           ) : (
             <>
-              {editable && (
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="flex min-w-0 flex-col gap-1 text-xs">{t(lang, 'tcStart')}<input className={field} type="time" value={start} onChange={(e) => setStart(e.target.value)} /></label>
-                  <label className="flex min-w-0 flex-col gap-1 text-xs">{t(lang, 'tcEnd')}<input className={field} type="time" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
-                </div>
-              )}
               {shownQs.length > 0 ? (
                 <BreakQuestions lang={lang} questions={shownQs} states={shownStates} onChange={(ns) => setQs(qs.map((q, i) => { const k = shownIdx.indexOf(i); return k >= 0 ? ns[k] : q; }))} />
               ) : (
@@ -162,12 +168,8 @@ function DayRow({ d, tone, waiverSigned, lang, open, onToggle, onDone }: {
               <label className="flex flex-col gap-1 text-xs">{t(lang, 'tcNote')}<input className={field} value={note} onChange={(e) => setNote(e.target.value)} /></label>
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
                 <button disabled={busy || !ready} onClick={submit} className="min-h-[44px] w-full rounded-md bg-zinc-900 px-4 py-2.5 text-sm text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2 disabled:opacity-50 sm:w-auto">{t(lang, 'tcConfirmDay')}</button>
-                {manual && !voiding && (
-                  <button type="button" disabled={busy} onClick={() => setVoiding(true)} className="min-h-[44px] w-full rounded-md border border-red-300 px-4 py-2.5 text-sm text-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-50 sm:w-auto">{t(lang, 'payWithdraw')}</button>
-                )}
-                {!voiding && err && <span className="text-sm text-red-700">{err}</span>}
+                {err && <span className="text-sm text-red-700">{err}</span>}
               </div>
-              {voiding && <VoidPanel lang={lang} hint={t(lang, 'payWithdrawHint')} busy={busy} err={err} onClose={() => setVoiding(false)} onConfirm={withdraw} />}
             </>
           )}
         </div>
@@ -176,7 +178,9 @@ function DayRow({ d, tone, waiverSigned, lang, open, onToggle, onDone }: {
   );
 }
 
-function AddShift({ lang, from, to, onDone }: { lang: Language; from: string; to: string; onDone: () => void }) {
+function AddShift({ lang, from, to, has, onOpen, onDone }: {
+  lang: Language; from: string; to: string; has: (date: string) => boolean; onOpen: (date: string) => void; onDone: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState('');
   const [start, setStart] = useState('');
@@ -189,7 +193,13 @@ function AddShift({ lang, from, to, onDone }: { lang: Language; from: string; to
     setBusy(true);
     setErr('');
     try {
-      await tcFetch<DayView>('me/submit', 'POST', { date, start: laToIso(date, start), end: laToIso(date, end), mealWaiver: false, restsTaken: false, note });
+      // A day that already has hours is edited in place, so nothing on it gets replaced.
+      if (!has(date)) {
+        const v = await tcFetch<DayView>('me/submit', 'POST', { date, blocks: [{ key: `custom-${Date.now()}`, start: laToIso(date, start), end: laToIso(date, end), label: null }], removed: [], mealWaiver: false, note });
+        if (v.status !== 'WORKER_CONFIRMED') onOpen(date);
+      } else {
+        onOpen(date);
+      }
       setOpen(false);
       setDate(''); setStart(''); setEnd(''); setNote('');
       onDone();
@@ -280,13 +290,13 @@ function PeriodCard({ title, range, from, to, earn, byDate, today, waiverSigned,
           ))}
         </div>
       </div>
-      <AddShift lang={lang} from={from} to={to < today ? to : today} onDone={reload} />
+      <AddShift lang={lang} from={from} to={to < today ? to : today} has={(d) => byDate.has(d)} onOpen={setOpenDate} onDone={reload} />
       {rows.length === 0 ? (
         <p className="mt-4 text-sm text-zinc-400">{t(lang, 'payNoDays')}</p>
       ) : (
         <ul className="mt-4 flex flex-col gap-2">
           {rows.map((d) => (
-            <DayRow key={d + byDate.get(d)!.status} d={byDate.get(d)!} tone={toneOf(byDate.get(d), d, today)} waiverSigned={waiverSigned}
+            <DayRow key={byDate.get(d)!.source === 'DRAFT' ? d : d + byDate.get(d)!.status} d={byDate.get(d)!} tone={toneOf(byDate.get(d), d, today)} waiverSigned={waiverSigned}
               lang={lang} open={openDate === d} onToggle={() => setOpenDate(openDate === d ? null : d)} onDone={reload} />
           ))}
         </ul>

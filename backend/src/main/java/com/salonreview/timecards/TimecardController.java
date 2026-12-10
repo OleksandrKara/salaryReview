@@ -29,7 +29,8 @@ import java.util.Map;
 public class TimecardController {
 
     public record ApproveRequest(String date, Long providerId, Boolean onBehalf) {}
-    public record AdjustRequest(String date, Long providerId, String start, String end, String note, List<BreakInput> breaks) {}
+    public record AdjustRequest(String date, Long providerId, String start, String end, String note, List<BreakInput> breaks,
+                                List<BlockInput> blocks) {}
     public record BreakInput(String start, String end, String kind) {}
     public record ReopenRequest(String date, Long providerId) {}
     public record VoidRequest(String date, Long providerId, String reason) {}
@@ -148,8 +149,10 @@ public class TimecardController {
         List<DayView> out = new ArrayList<>();
         for (Long pid : ids) {
             if (!reviews.canApprove(b, me.getUserId(), me.getRole().name(), pid)) continue;
-            for (int i = 1; i <= Math.min(days, 60); i++) {
+            for (int i = 0; i <= Math.min(days, 60); i++) {
                 DayView v = this.days.view(b, pid, today.minusDays(i), owner);
+                // Today joins the queue once the worker has confirmed it.
+                if (i == 0 && ("PROPOSED".equals(v.status()) || "NONE".equals(v.status()))) continue;
                 if (!v.source().equals("NONE") && (withApproved || !v.status().equals("APPROVED"))) out.add(v);
             }
         }
@@ -206,6 +209,10 @@ public class TimecardController {
 
     @PostMapping("/adjust")
     public DayView adjust(@AuthenticationPrincipal AppUserPrincipal me, @RequestBody AdjustRequest r) {
+        if (r.blocks() != null) {
+            return reviews.adjustBlocks(business.id(), me.getUserId(), me.getRole().name(), r.providerId(),
+                    TimecardReviewService.parseDate(r.date()), r.blocks(), breakEdits(r.breaks()), r.note());
+        }
         return reviews.adjust(business.id(), me.getUserId(), me.getRole().name(), r.providerId(),
                 TimecardReviewService.parseDate(r.date()), r.start(), r.end(), r.note(), breakEdits(r.breaks()));
     }
@@ -287,6 +294,11 @@ public class TimecardController {
     @PostMapping("/me/submit")
     public DayView submit(@AuthenticationPrincipal AppUserPrincipal me, @RequestBody SubmitRequest r) {
         return reviews.submit(business.id(), w2Provider(me), r);
+    }
+
+    @PostMapping("/me/blocks")
+    public DayView saveBlocks(@AuthenticationPrincipal AppUserPrincipal me, @RequestBody BlocksRequest r) {
+        return reviews.saveBlocks(business.id(), w2Provider(me), r);
     }
 
     @PostMapping("/me/void")

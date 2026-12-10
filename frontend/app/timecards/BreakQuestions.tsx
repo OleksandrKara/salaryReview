@@ -1,7 +1,7 @@
 'use client';
 
 import type { Language } from '../lib/types';
-import { t } from '../lib/i18n';
+import { t, tf } from '../lib/i18n';
 import { type Answer, type BreakQuestion, hhmm, laToIso } from '../lib/timecards';
 
 export type QState = { kind: 'MEAL' | 'REST'; index: number; answer: '' | 'YES' | 'NO' | 'DIFF'; s: string; e: string; preset: string; text: string };
@@ -101,6 +101,9 @@ export default function BreakQuestions({ lang, questions, states, onChange }: {
           ? [['YES', t(lang, 'tcBqYes')], ['NO', t(lang, 'tcBqNo')], ['DIFF', t(lang, 'tcBqDiff')]]
           : [['DIFF', t(lang, 'tcBqTook')], ['NO', t(lang, 'tcBqNo')]];
         const needReason = s.answer === 'NO' || shortMeal(s);
+        const stretch = q.stretchStart && q.stretchEnd
+          ? tf(lang, q.kind === 'MEAL' ? 'tbStretchMeal' : 'tbStretchRest', { from: hhmm(q.stretchStart), to: hhmm(q.stretchEnd) })
+          : '';
         return (
           <div key={`${q.kind}-${q.index}`} role="group" aria-label={label} className="flex min-w-0 flex-col gap-2 border-t border-zinc-100 pt-3 first:border-t-0 first:pt-0">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -109,6 +112,7 @@ export default function BreakQuestions({ lang, questions, states, onChange }: {
                 {q.assumedStart && q.assumedEnd ? `${t(lang, 'tcBqAssumed')}: ${hhmm(q.assumedStart)}-${hhmm(q.assumedEnd)}` : t(lang, 'tcBqNoneAssumed')}
               </span>
             </div>
+            {stretch && <p className="text-xs text-zinc-700">{stretch}</p>}
             <div className={`grid gap-2 ${opts.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
               {opts.map(([v, text]) => (
                 <button
