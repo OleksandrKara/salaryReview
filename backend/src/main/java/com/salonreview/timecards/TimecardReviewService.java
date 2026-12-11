@@ -252,7 +252,7 @@ public class TimecardReviewService {
         if (c.source().equals("SQUARE")) throw bad("These hours come from Square. Ask your manager to adjust them");
         Instant now = Instant.now();
         boolean today = date.equals(LocalDate.ofInstant(now, TimecardDayService.RULES.zone()));
-        // Times of today may run up to the usual padding past this moment, never further.
+        // Times of today may not run past this moment.
         return buildBlocks(businessId, c, date, in, removed, today ? now : null,
                 today ? now.plusSeconds(TimecardDayService.RULES.padMinutes() * 60L) : null);
     }

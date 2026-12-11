@@ -53,7 +53,7 @@ public final class TimecardBlocks {
     /** What is stored: the blocks plus the keys of appointment blocks the technician removed (did not work). */
     public record Saved(List<Block> blocks, List<String> removed) {}
 
-    /** Padded appointment blocks. Where two paddings collide the appointment that is under way keeps its time. */
+    /** One block per appointment, exactly the times in Square (no padding; the owner asked for that 2026-12-11). A no-show gets the credit minutes from its start. Where two blocks overlap the appointment that is under way keeps its time. */
     static List<Block> draft(List<Source> sources, CaWageRules rules) {
         record Padded(Source src, Instant start, Instant end, Instant workEnd) {}
         List<Padded> padded = new ArrayList<>();

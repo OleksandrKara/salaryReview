@@ -128,7 +128,7 @@ class TimecardBlocksFlowTest {
         DayView draft = view();
         assertThat(draft.blocks()).extracting(BlockDto::label).containsExactly("Pedicure", "Pedicure", "Pedicure");
         assertThat(draft.blocks()).extracting(BlockDto::client).containsOnly("Ann Client");
-        assertThat(draft.blocks().get(0).start()).isEqualTo(at("08:45").toString());
+        assertThat(draft.blocks().get(0).start()).isEqualTo(at("09:00").toString());
 
         List<BlockInput> times = inputs("08:45-10:45", "13:15-16:15", "16:15-19:15");
         DayView step2 = reviews.submit(businessId, providerId, confirm(times, null));
@@ -253,7 +253,7 @@ class TimecardBlocksFlowTest {
         assertThat(v.status()).isEqualTo("APPROVED");
         assertThat(v.paidMinutes()).isEqualTo(630);
         assertThat(v.blocks()).extracting(BlockDto::start)
-                .containsExactly(at("08:45").toString(), at("13:15").toString(), at("16:15").toString());
+                .containsExactly(at("08:45").toString(), at("13:00").toString(), at("16:00").toString());
         assertThat(v.obvious()).isNull();
     }
 
