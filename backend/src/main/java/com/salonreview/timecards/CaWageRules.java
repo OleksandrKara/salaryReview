@@ -25,7 +25,7 @@ public record CaWageRules(
     public static CaWageRules defaults() {
         return new CaWageRules(
                 ZoneId.of("America/Los_Angeles"),
-                15, 15,
+                0, 30,
                 30, 300, 360, 600, 720,
                 10, 210,
                 480, 720, 2400,

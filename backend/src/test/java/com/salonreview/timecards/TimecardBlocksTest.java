@@ -46,33 +46,34 @@ class TimecardBlocksTest {
     }
 
     @Test
-    @DisplayName("December 8: one block per appointment, paddings do not overlap")
+    @DisplayName("December 8: one block per appointment, exactly the Square times")
     void oneBlockPerAppointment() {
         List<Block> d = TimecardBlocks.draft(List.of(ok("a", "09:00", "13:00"), ok("b", "13:30", "16:00"),
                 ok("c", "16:30", "19:00")), RULES);
-        assertThat(times(d)).containsExactly("a 08:45-13:15", "b 13:15-16:15", "c 16:15-19:15");
-        assertThat(TimecardBlocks.toCards(d)).containsExactly(
-                new DayTimecard(new TimeSpan(at("08:45"), at("19:15")), List.of()));
+        assertThat(times(d)).containsExactly("a 09:00-13:00", "b 13:30-16:00", "c 16:30-19:00");
+        assertThat(TimecardBlocks.toCards(d)).containsExactly(new DayTimecard(new TimeSpan(at("09:00"), at("19:00")), List.of(
+                new TimecardBreak(new TimeSpan(at("13:00"), at("13:30")), BreakKind.UNPAID),
+                new TimecardBreak(new TimeSpan(at("16:00"), at("16:30")), BreakKind.UNPAID))));
     }
 
     @Test
-    @DisplayName("back-to-back appointments keep padding only outside; the pause between blocks is unpaid")
+    @DisplayName("back-to-back appointments stay as they are; the pause between blocks is unpaid")
     void backToBackAndGap() {
         assertThat(times(TimecardBlocks.draft(List.of(ok("a", "10:00", "11:00"), ok("b", "11:00", "12:00")), RULES)))
-                .containsExactly("a 09:45-11:00", "b 11:00-12:15");
+                .containsExactly("a 10:00-11:00", "b 11:00-12:00");
         List<DayTimecard> cards = TimecardBlocks.toCards(TimecardBlocks.draft(
                 List.of(ok("a", "10:00", "11:00"), ok("b", "14:00", "15:00")), RULES));
         assertThat(cards.get(0).breaks()).containsExactly(
-                new TimecardBreak(new TimeSpan(at("11:15"), at("13:45")), BreakKind.UNPAID));
+                new TimecardBreak(new TimeSpan(at("11:00"), at("14:00")), BreakKind.UNPAID));
     }
 
     @Test
     @DisplayName("no-show credits 30 minutes, cancelled is unpaid, a double booking is paid once")
     void noShowCancelledDoubleBooked() {
         assertThat(times(TimecardBlocks.draft(List.of(appt("a", "10:00", "11:00", AppointmentStatus.NO_SHOW),
-                appt("b", "13:00", "14:00", AppointmentStatus.CANCELLED)), RULES))).containsExactly("a 09:45-10:15");
+                appt("b", "13:00", "14:00", AppointmentStatus.CANCELLED)), RULES))).containsExactly("a 10:00-10:30");
         assertThat(times(TimecardBlocks.draft(List.of(ok("a", "10:00", "13:00"), ok("b", "11:00", "12:00")), RULES)))
-                .containsExactly("a 09:45-13:15");
+                .containsExactly("a 10:00-13:00");
     }
 
     @Test
@@ -81,9 +82,9 @@ class TimecardBlocksTest {
         List<Block> draft = TimecardBlocks.draft(List.of(ok("a", "09:00", "11:00"), ok("b", "13:00", "14:00"),
                 ok("c", "16:00", "17:00")), RULES);
         Saved saved = new Saved(List.of(block("a", "08:45", "10:45")), List.of("b"));
-        assertThat(times(TimecardBlocks.merge(saved, draft))).containsExactly("a 08:45-10:45", "c 15:45-17:15");
+        assertThat(times(TimecardBlocks.merge(saved, draft))).containsExactly("a 08:45-10:45", "c 16:00-17:00");
         Saved overrun = new Saved(List.of(block("a", "08:45", "16:00")), List.of("b"));
-        assertThat(times(TimecardBlocks.merge(overrun, draft))).containsExactly("a 08:45-16:00", "c 16:00-17:15");
+        assertThat(times(TimecardBlocks.merge(overrun, draft))).containsExactly("a 08:45-16:00", "c 16:00-17:00");
     }
 
     @Test
@@ -95,7 +96,7 @@ class TimecardBlocksTest {
         List<Block> draft = TimecardBlocks.draft(List.of(ok("a", "09:00", "13:00"), ok("b", "13:30", "16:00"),
                 ok("c", "16:30", "19:00")), RULES);
         assertThat(times(TimecardBlocks.fromCards(List.of(card), draft)))
-                .containsExactly("a 08:45-10:45", "b 13:15-16:15", "c 16:15-19:15");
+                .containsExactly("a 08:45-10:45", "b 13:15-16:00", "c 16:00-19:15");
         assertThat(times(TimecardBlocks.fromCards(List.of(card), List.of())))
                 .containsExactly("recorded-0 08:45-10:45", "recorded-1 13:15-19:15");
     }
