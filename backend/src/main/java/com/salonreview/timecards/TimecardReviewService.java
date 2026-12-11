@@ -824,6 +824,7 @@ public class TimecardReviewService {
     }
 
     static ResponseStatusException bad(String msg) {
+        LoggerFactory.getLogger(TimecardReviewService.class).warn("Time card request rejected: {}", msg);
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, msg);
     }
 }
