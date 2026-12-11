@@ -2,7 +2,8 @@
 
 import type { Language } from '../lib/types';
 import { t, tf } from '../lib/i18n';
-import { type Answer, type BreakQuestion, hhmm, laToIso } from '../lib/timecards';
+import { type Answer, type BreakQuestion, hhmm, hm24, laToIso } from '../lib/timecards';
+import TimeField from '../components/TimeField';
 
 export type QState = { kind: 'MEAL' | 'REST'; index: number; answer: '' | 'YES' | 'NO' | 'DIFF'; s: string; e: string; preset: string; text: string };
 
@@ -29,8 +30,8 @@ export function initStates(questions: BreakQuestion[], prior: Answer[]): QState[
       kind: q.kind,
       index: q.index,
       answer: a ? a.answer : '',
-      s: a?.start ? hhmm(a.start) : '',
-      e: a?.end ? hhmm(a.end) : '',
+      s: a?.start ? hm24(a.start) : '',
+      e: a?.end ? hm24(a.end) : '',
       preset,
       text: a?.reason && !a.reason.startsWith('preset:') ? a.reason : '',
     };
@@ -130,11 +131,11 @@ export default function BreakQuestions({ lang, questions, states, onChange }: {
               <div className="grid grid-cols-2 gap-2">
                 <label className="flex min-w-0 flex-col gap-1 text-xs text-zinc-700">
                   {t(lang, 'tcBqFrom')}
-                  <input type="time" value={s.s} onChange={(ev) => set(i, { s: ev.target.value })} className={field} />
+                  <TimeField label={t(lang, 'tcBqFrom')} value={s.s} onChange={(v) => set(i, { s: v })} />
                 </label>
                 <label className="flex min-w-0 flex-col gap-1 text-xs text-zinc-700">
                   {t(lang, 'tcBqTo')}
-                  <input type="time" value={s.e} onChange={(ev) => set(i, { e: ev.target.value })} className={field} />
+                  <TimeField label={t(lang, 'tcBqTo')} value={s.e} onChange={(v) => set(i, { e: v })} />
                 </label>
               </div>
             )}

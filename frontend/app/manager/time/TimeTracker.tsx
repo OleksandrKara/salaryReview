@@ -1,5 +1,6 @@
 'use client';
 
+import TimeField from '../../components/TimeField';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { t, tf } from '../../lib/i18n';
@@ -329,11 +330,11 @@ function ShiftForm({
         </label>
         <label>
           <span className={label}>{t(language, 'timeStart')}</span>
-          <input type="time" value={draft.startTime} onChange={(e) => setDraft({ ...draft, startTime: e.target.value })} className={input} data-testid="shift-start" />
+          <TimeField label={t(language, 'timeStart')} value={draft.startTime} onChange={(v) => setDraft({ ...draft, startTime: v })} />
         </label>
         <label>
           <span className={label}>{t(language, 'timeEnd')}</span>
-          <input type="time" value={draft.endTime} onChange={(e) => setDraft({ ...draft, endTime: e.target.value })} className={input} data-testid="shift-end" />
+          <TimeField label={t(language, 'timeEnd')} value={draft.endTime} onChange={(v) => setDraft({ ...draft, endTime: v })} />
         </label>
         <label className="col-span-2 sm:col-span-4">
           <span className={label}>{t(language, 'timeNote')}</span>

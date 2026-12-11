@@ -108,14 +108,22 @@ export type ProviderSummary = {
 export type Summary = { from: string; to: string; complete: boolean; providers: ProviderSummary[] };
 export type Waiver = { signed: boolean; signedAt: string | null; signedName: string | null; textVersion: string; text: string };
 
+export { fmt12 } from './timeOfDay';
+import { fmt12 } from './timeOfDay';
+
 export const TZ = 'America/Los_Angeles';
 
 export const usd = (cents: number | null | undefined) =>
   cents == null ? '' : (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 export const hrs = (minutes: number) => (minutes / 60).toFixed(2);
 
-export function hhmm(iso: string): string {
+/** "09:30" (24 hour, for inputs and arithmetic) of an instant in Los Angeles. */
+export function hm24(iso: string): string {
   return new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
+}
+
+export function hhmm(iso: string): string {
+  return fmt12(hm24(iso));
 }
 
 // "2026-11-06" + "09:30" in Los Angeles -> UTC instant, DST-safe.

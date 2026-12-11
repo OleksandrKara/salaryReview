@@ -223,7 +223,7 @@ public final class CaWagePolicy {
                                       LocalDate ack) {
         long gapMinutes = Duration.between(gapStart, gapEnd).toMinutes();
         ZoneId zone = rules.zone();
-        DateTimeFormatter hm = DateTimeFormatter.ofPattern("HH:mm");
+        DateTimeFormatter hm = DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.US);
         String gap = "Split shift: unpaid gap " + (gapMinutes / 60) + "h " + String.format("%02d", gapMinutes % 60)
                 + "m (" + hm.format(gapStart.atZone(zone)) + "-" + hm.format(gapEnd.atZone(zone)) + "). ";
         String ackNote = ack == null ? "Free-time acknowledgment not signed." : "Free-time acknowledgment signed " + ack + ".";

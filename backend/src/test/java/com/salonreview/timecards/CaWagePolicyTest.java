@@ -142,7 +142,7 @@ class CaWagePolicyTest {
                 List.of(unpaid(d, "15:15", "17:15")))));
         Finding f = splitFinding(POLICY.analyzeDay(in, RATE));
         assertThat(f.code()).isEqualTo(FindingCode.SPLIT_SHIFT_PREMIUM_OWED);
-        assertThat(f.message()).contains("unpaid gap 2h 00m (15:15-17:15)", "Premium $12.88", "day pay $120.25",
+        assertThat(f.message()).contains("unpaid gap 2h 00m (3:15 PM-5:15 PM)", "Premium $12.88", "day pay $120.25",
                 "$133.13", "6.5 h + 1 h", "included in pay", "Disputed, pending CPA review",
                 "Free-time acknowledgment not signed");
         assertThat(f.messageNoMoney()).doesNotContain("$").contains("Disputed, pending CPA review");
@@ -161,7 +161,7 @@ class CaWagePolicyTest {
         assertThat(f.code()).isEqualTo(FindingCode.SPLIT_SHIFT_NOT_OWED);
         assertThat(f.code().severity()).isEqualTo(TimecardTypes.Severity.INFO);
         assertThat(f.minutes()).isZero();
-        assertThat(f.message()).contains("unpaid gap 3h 00m (14:15-17:15)", "Premium $0.00", "day pay $189.63",
+        assertThat(f.message()).contains("unpaid gap 3h 00m (2:15 PM-5:15 PM)", "Premium $0.00", "day pay $189.63",
                 "$186.38", "9.5 h + 1 h");
         assertThat(POLICY.splitShiftPremiumCents(d, 570, RATE)).isZero();
     }
