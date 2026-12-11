@@ -1,5 +1,6 @@
 'use client';
 
+import TimeField from '../components/TimeField';
 import type { Language } from '../lib/types';
 import { t } from '../lib/i18n';
 import { type Row, type RowProblem, byStart, clock, shift } from './blocks';
@@ -13,7 +14,7 @@ function TimeRow({ lang, label, value, onChange, isEnd }: { lang: Language; labe
     <div className="grid grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-x-1.5 gap-y-0.5 min-[480px]:grid-cols-[3.5rem_44px_minmax(0,1fr)_44px]">
       <span className="col-span-3 text-xs text-zinc-600 min-[480px]:col-span-1">{label}</span>
       <button type="button" className={btn} disabled={!value} aria-label={`${label} ${t(lang, 'tbMinus5')}`} onClick={() => onChange(shift(value, -5, isEnd))}>-5</button>
-      <input type="time" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className={`${field} scroll-mb-40 scroll-mt-24`} />
+      <TimeField label={label} value={value} onChange={onChange} className="scroll-mb-40 scroll-mt-24" />
       <button type="button" className={btn} disabled={!value} aria-label={`${label} ${t(lang, 'tbPlus5')}`} onClick={() => onChange(shift(value, 5, isEnd))}>+5</button>
     </div>
   );

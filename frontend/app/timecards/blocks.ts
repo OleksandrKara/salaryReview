@@ -1,4 +1,4 @@
-import { type BlockView, TZ, hhmm, laToIso } from '../lib/timecards';
+import { type BlockView, TZ, hm24, laToIso } from '../lib/timecards';
 
 export type Row = {
   key: string;
@@ -14,13 +14,13 @@ export type Row = {
 export function toRow(b: BlockView): Row {
   return {
     key: b.key,
-    s: hhmm(b.start),
-    e: hhmm(b.end),
+    s: hm24(b.start),
+    e: hm24(b.end),
     kind: b.kind,
     label: b.label ?? '',
     client: b.client ?? '',
-    scheduledS: b.scheduledStart ? hhmm(b.scheduledStart) : '',
-    scheduledE: b.scheduledEnd ? hhmm(b.scheduledEnd) : '',
+    scheduledS: b.scheduledStart ? hm24(b.scheduledStart) : '',
+    scheduledE: b.scheduledEnd ? hm24(b.scheduledEnd) : '',
   };
 }
 

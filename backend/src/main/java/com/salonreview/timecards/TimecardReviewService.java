@@ -240,7 +240,7 @@ public class TimecardReviewService {
         c.appointments().stream()
                 .filter(a -> a.status() != AppointmentStatus.CANCELLED && a.span().start().isAfter(now))
                 .findFirst().ifPresent(a -> {
-                    throw bad("You still have an appointment at " + java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+                    throw bad("You still have an appointment at " + java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.US)
                             .format(a.span().start().atZone(TimecardDayService.RULES.zone()))
                             + " today. Confirm the day after it");
                 });

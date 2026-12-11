@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import type { Language } from '../lib/types';
 import { t } from '../lib/i18n';
-import { type BlockInput, type DayView, hhmm, laToIso } from '../lib/timecards';
+import { type BlockInput, type DayView, hm24, laToIso } from '../lib/timecards';
+import TimeField from '../components/TimeField';
 import BlockList from './BlockList';
 import DayTimeline from './DayTimeline';
 import { type Row, byStart, problems, toInput, toRow } from './blocks';
@@ -17,7 +18,7 @@ export default function AdjustPanel({ lang, day, busy, err, onConfirm, onClose }
 }) {
   const [rows, setRows] = useState<Row[]>(() => day.blocks.map(toRow));
   const [removed, setRemoved] = useState<Row[]>(() => (day.removedBlocks ?? []).map(toRow));
-  const [rests, setRests] = useState(() => day.timecards.flatMap((c) => c.breaks).filter((b) => b.kind === 'PAID_REST').map((b) => ({ s: hhmm(b.start), e: hhmm(b.end) })));
+  const [rests, setRests] = useState(() => day.timecards.flatMap((c) => c.breaks).filter((b) => b.kind === 'PAID_REST').map((b) => ({ s: hm24(b.start), e: hm24(b.end) })));
   const [note, setNote] = useState('');
   const errors = problems(rows, null);
   const restsOk = rests.every((r) => r.s && r.e && r.e > r.s);
@@ -35,8 +36,8 @@ export default function AdjustPanel({ lang, day, busy, err, onConfirm, onClose }
         <div className="text-xs text-zinc-700">{t(lang, 'tbRests')}</div>
         {rests.map((r, i) => (
           <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-            <input type="time" aria-label={t(lang, 'tcAdjustBreakFrom')} value={r.s} onChange={(e) => setRest(i, 's', e.target.value)} className={inputCls} />
-            <input type="time" aria-label={t(lang, 'tcAdjustBreakTo')} value={r.e} onChange={(e) => setRest(i, 'e', e.target.value)} className={inputCls} />
+            <TimeField label={t(lang, 'tcAdjustBreakFrom')} value={r.s} onChange={(v) => setRest(i, 's', v)} />
+            <TimeField label={t(lang, 'tcAdjustBreakTo')} value={r.e} onChange={(v) => setRest(i, 'e', v)} />
             <button type="button" onClick={() => setRests(rests.filter((_, j) => j !== i))} className={`${btnCls} col-span-2 sm:col-span-1`}>{t(lang, 'tcAdjustBreakRemove')}</button>
           </div>
         ))}

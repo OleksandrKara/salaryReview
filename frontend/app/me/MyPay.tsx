@@ -6,6 +6,7 @@ import { t, tf } from '../lib/i18n';
 import VoidPanel from '../timecards/VoidPanel';
 import BreakQuestions, { complete, initStates, toPayload } from '../timecards/BreakQuestions';
 import DayEditor from '../timecards/DayEditor';
+import TimeField from '../components/TimeField';
 import { type DayView, type ProviderSummary, type Waiver, findingText, hhmm, hrs, laToIso, tcFetch, usd } from '../lib/timecards';
 
 type Earnings = { from: string; to: string; timeBased: ProviderSummary; commissionComparisonCents: number | null };
@@ -217,8 +218,8 @@ function AddShift({ lang, from, to, has, onOpen, onDone }: {
       <p className="text-xs text-zinc-500">{t(lang, 'payAddShiftHint')}</p>
       <div className="flex flex-wrap gap-3">
         <label className="flex flex-col gap-1 text-xs">{t(lang, 'payAddShiftDate')}<input className={field} type="date" min={from} max={to} value={date} onChange={(e) => setDate(e.target.value)} /></label>
-        <label className="flex flex-col gap-1 text-xs">{t(lang, 'tcStart')}<input className={field} type="time" value={start} onChange={(e) => setStart(e.target.value)} /></label>
-        <label className="flex flex-col gap-1 text-xs">{t(lang, 'tcEnd')}<input className={field} type="time" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
+        <label className="flex flex-col gap-1 text-xs">{t(lang, 'tcStart')}<TimeField label={t(lang, 'tcStart')} value={start} onChange={setStart} /></label>
+        <label className="flex flex-col gap-1 text-xs">{t(lang, 'tcEnd')}<TimeField label={t(lang, 'tcEnd')} value={end} onChange={setEnd} /></label>
       </div>
       <label className="flex flex-col gap-1 text-xs">{t(lang, 'tcNote')}<input className={field} value={note} onChange={(e) => setNote(e.target.value)} /></label>
       <div className="flex items-center gap-3">
