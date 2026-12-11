@@ -279,13 +279,14 @@ public class TimecardReviewService {
             if (!end.isAfter(start)) throw bad("End must be after start");
             TimecardBlocks.Block base = known.get(b.key());
             String label = base == null ? (b.label() == null || b.label().isBlank() ? null : b.label().trim()) : base.label();
-            if (label != null && label.length() > TimecardBlocks.MAX_LABEL) throw bad("The block name is too long");
             String client = base == null ? null : base.client();
             String[] named = labels == null ? null : labels.byKey().get(b.key());
             if (named != null) {
                 label = named[0] != null ? named[0] : label;
                 client = named[1] != null ? named[1] : client;
             }
+            // Service names from Square can be long ("Russian Gel-Overlay Manicure . Nail Artist, Removal Gel, ..."): shorten, never refuse.
+            if (label != null && label.length() > TimecardBlocks.MAX_LABEL) label = label.substring(0, TimecardBlocks.MAX_LABEL - 1).trim() + "\u2026";
             blocks.add(new TimecardBlocks.Block(b.key(), start, end,
                     base == null ? TimecardBlocks.CUSTOM : base.kind(), label, client));
         }
