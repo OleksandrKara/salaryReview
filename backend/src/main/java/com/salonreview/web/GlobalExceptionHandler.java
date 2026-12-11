@@ -40,6 +40,14 @@ public class GlobalExceptionHandler {
         return body(HttpStatus.PAYLOAD_TOO_LARGE, "The files are too large to upload", null);
     }
 
+    /** The reason of a deliberate 4xx ("Time blocks must not overlap") always reaches the screen in {@code message}. */
+    @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+    public ResponseEntity<Map<String, Object>> status(org.springframework.web.server.ResponseStatusException ex) {
+        HttpStatus status = HttpStatus.resolve(ex.getStatusCode().value());
+        if (status == null) throw ex;
+        return body(status, ex.getReason(), null);
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> badArg(IllegalArgumentException ex) {
         return body(HttpStatus.BAD_REQUEST, ex.getMessage(), null);
