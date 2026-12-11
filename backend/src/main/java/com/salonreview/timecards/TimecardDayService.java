@@ -40,7 +40,7 @@ public class TimecardDayService {
 
     @Autowired
     public TimecardDayService(JdbcTemplate jdbc, SquareClientProvider squares,
-                              @Value("${timecards.split-shift.skip-premium:false}") boolean skipSplitShiftPremium) {
+                              @Value("${timecards.split-shift.skip-premium:true}") boolean skipSplitShiftPremium) {
         this.jdbc = jdbc;
         this.squares = squares;
         this.policy = new CaWagePolicy(RULES.withSkipSplitShiftPremium(skipSplitShiftPremium));
@@ -277,7 +277,7 @@ public class TimecardDayService {
                 String[] l = byKey.get(b.key());
                 Block s = scheduled.get(b.key());
                 out.add(new BlockDto(b.key(), b.start().toString(), b.end().toString(), b.kind(),
-                        l != null && l[0] != null ? l[0] : b.label(), l != null && l[1] != null ? l[1] : b.client(),
+                        l != null && l[0] != null ? l[0] : b.label(), l != null && l[1] != null ? l[1] : shortStored(b.client()),
                         s == null ? null : s.start().toString(), s == null ? null : s.end().toString()));
             }
             return out;
@@ -314,14 +314,30 @@ public class TimecardDayService {
         return new Labels(scheduled, byKey);
     }
 
+    /** A client name saved with a block before the short form existed: "Jane Doe" becomes "Jane D.". */
+    static String shortStored(String name) {
+        if (name == null) return null;
+        String n = name.trim();
+        int cut = n.lastIndexOf(' ');
+        if (cut < 0 || n.endsWith(".")) return n;
+        return shortName(n.substring(0, cut), n.substring(cut + 1));
+    }
+
+    /** "Jane D.": the given name and only the first letter of the family name (the technician needs to recognise the client, not know her). */
+    static String shortName(String given, String family) {
+        String g = given == null ? "" : given.trim();
+        String f = family == null ? "" : family.trim();
+        String initial = f.isEmpty() ? "" : f.substring(0, f.offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.ROOT) + ".";
+        return (g + " " + initial).trim();
+    }
+
     private Map<String, String> clientNames(Long businessId, java.util.Set<String> customerIds) {
         Map<String, String> out = new java.util.HashMap<>();
         for (String id : customerIds) {
             jdbc.query("SELECT given_name, family_name FROM square_customer WHERE business_id = ? AND square_customer_id = "
                             + "COALESCE((SELECT current_id FROM square_customer_alias WHERE business_id = ? AND old_id = ?), ?)",
                     rs -> {
-                        String name = ((rs.getString(1) == null ? "" : rs.getString(1)) + " "
-                                + (rs.getString(2) == null ? "" : rs.getString(2))).trim();
+                        String name = shortName(rs.getString(1), rs.getString(2));
                         if (!name.isEmpty()) out.put(id, name);
                     }, businessId, businessId, id, id);
         }
