@@ -127,7 +127,7 @@ class TimecardBlocksFlowTest {
     void timesFirstThenOnlyTheOpenQuestionThenSquareGetsThePauses() {
         DayView draft = view();
         assertThat(draft.blocks()).extracting(BlockDto::label).containsExactly("Pedicure", "Pedicure", "Pedicure");
-        assertThat(draft.blocks()).extracting(BlockDto::client).containsOnly("Ann Client");
+        assertThat(draft.blocks()).extracting(BlockDto::client).containsOnly("Ann C.");
         assertThat(draft.blocks().get(0).start()).isEqualTo(at("09:00").toString());
 
         List<BlockInput> times = inputs("08:45-10:45", "13:15-16:15", "16:15-19:15");
@@ -144,8 +144,8 @@ class TimecardBlocksFlowTest {
         assertThat(done.status()).isEqualTo("WORKER_CONFIRMED");
         assertThat(done.findings()).extracting(FindingDto::code)
                 .doesNotContain("REST_MISSING", "MEAL_MISSING", "MEAL_PREMIUM_OWED");
-        // No meal or rest premium. The 2.5 h pause is a split shift: the existing minimum wage top-up applies.
-        assertThat(view().premiumCents()).isEqualTo(1175);
+        // No meal or rest premium, and no split shift top-up for the 2.5 h pause: the owner switched it off (2026-12-11).
+        assertThat(view().premiumCents()).isZero();
         verify(labor, never()).createTimecard(any(), any());
 
         DayView approved = reviews.approve(businessId, ownerId, "OWNER", providerId, DAY, false);
