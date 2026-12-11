@@ -275,6 +275,7 @@ public class TimecardController {
         LocalDate end = TimecardReviewService.parseDate(to);
         LocalDate today = LocalDate.now(TimecardDayService.RULES.zone());
         if (end.isAfter(today)) end = today;
+        if (start.isAfter(today)) return List.of();
         if (end.isBefore(start) || java.time.temporal.ChronoUnit.DAYS.between(start, end) > 35) {
             throw TimecardReviewService.bad("Invalid date range");
         }

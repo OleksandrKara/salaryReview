@@ -21,3 +21,21 @@ export function toValue(h12: number, mm: string, pm: boolean): string {
   const h = (h12 % 12) + (pm ? 12 : 0);
   return `${String(h).padStart(2, '0')}:${mm}`;
 }
+
+/**
+ * What a person types into the time box: "9:30 am", "930a", "1:15pm", "9", "13:30". Returns "HH:mm" or null.
+ * Without am/pm the hour keeps the period of `fallbackPm` (the value that was there), 13 to 23 are taken as 24 hour.
+ */
+export function parseTyped(text: string, fallbackPm: boolean): string | null {
+  const m = /^(\d{1,2})(?:[:.]?(\d{2}))?\s*([ap])?\.?m?\.?$/.exec(text.trim().toLowerCase());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const mm = m[2] ?? '00';
+  if (Number(mm) > 59 || h > 23) return null;
+  if (m[3]) {
+    if (h < 1 || h > 12) return null;
+    return toValue(h, mm, m[3] === 'p');
+  }
+  if (h === 0 || h > 12) return `${String(h).padStart(2, '0')}:${mm}`;
+  return toValue(h, mm, fallbackPm);
+}
