@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Language } from '../lib/types';
 import { t, tf } from '../lib/i18n';
-import { type BlockInput, type DayView, hhmm } from '../lib/timecards';
+import { type BlockInput, type DayView, hhmm, setTcLanguage } from '../lib/timecards';
 import BlockList from './BlockList';
 import BreakQuestions, { type QState, complete, initStates, toPayload } from './BreakQuestions';
 import DayTimeline from './DayTimeline';
@@ -26,6 +26,7 @@ export default function DayEditor({ lang, day, isToday, waiverSigned, save, subm
   submit: (body: DaySubmit) => Promise<DayView>;
   onChanged?: () => void;
 }) {
+  setTcLanguage(lang);
   const [view, setView] = useState(day);
   const [rows, setRows] = useState<Row[]>(() => day.blocks.map(toRow));
   const [removed, setRemoved] = useState<Row[]>(() => (day.removedBlocks ?? []).map(toRow));

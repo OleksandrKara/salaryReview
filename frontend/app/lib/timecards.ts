@@ -108,6 +108,7 @@ export type ProviderSummary = {
 export type Summary = { from: string; to: string; complete: boolean; providers: ProviderSummary[] };
 export type Waiver = { signed: boolean; signedAt: string | null; signedName: string | null; textVersion: string; text: string };
 
+import { tcErrorText } from './timecardErrors';
 export { fmt12 } from './timeOfDay';
 import { fmt12 } from './timeOfDay';
 
@@ -142,6 +143,10 @@ export function laToIso(date: string, time: string): string {
   return new Date(guess).toISOString();
 }
 
+let tcLanguage: Language | null = null;
+/** The screens tell tcFetch which language to put server reasons in. */
+export function setTcLanguage(lang: Language | null) { tcLanguage = lang; }
+
 export async function tcFetch<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const res = await fetch(`/api/timecards/${path}`, {
     method,
@@ -156,7 +161,7 @@ export async function tcFetch<T>(path: string, method = 'GET', body?: unknown): 
     } catch {
       /* not JSON */
     }
-    throw new Error(msg);
+    throw new Error(tcErrorText(msg, tcLanguage));
   }
   return (await res.json()) as T;
 }

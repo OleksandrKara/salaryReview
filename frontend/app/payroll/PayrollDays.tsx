@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Language } from '../lib/types';
 import { t } from '../lib/i18n';
-import { DayLine, ProviderSummary, Summary, hhmm, hrs, tcFetch, usd } from '../lib/timecards';
+import { DayLine, ProviderSummary, Summary, hhmm, hrs, tcFetch, usd, setTcLanguage } from '../lib/timecards';
 
 function shiftHalf(y: number, m: number, h: number, delta: number) {
   let idx = y * 24 + (m - 1) * 2 + (h - 1) + delta;
@@ -239,6 +239,7 @@ function PeriodSection({ y, m, h, lang, owner, defaultOpen }: { y: number; m: nu
 }
 
 export default function PayrollDays({ lang, owner }: { lang: Language; owner: boolean }) {
+  setTcLanguage(lang);
   const periods = useMemo(() => {
     const now = new Date();
     const first = { y: now.getFullYear(), m: now.getMonth() + 1, h: now.getDate() <= 15 ? 1 : 2 };

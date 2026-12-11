@@ -7,7 +7,7 @@ import VoidPanel from '../timecards/VoidPanel';
 import BreakQuestions, { complete, initStates, toPayload } from '../timecards/BreakQuestions';
 import DayEditor from '../timecards/DayEditor';
 import TimeField from '../components/TimeField';
-import { type DayView, type ProviderSummary, type Waiver, findingText, hhmm, hrs, laToIso, tcFetch, usd } from '../lib/timecards';
+import { type DayView, type ProviderSummary, type Waiver, findingText, hhmm, hrs, laToIso, tcFetch, usd, setTcLanguage } from '../lib/timecards';
 
 type Earnings = { from: string; to: string; timeBased: ProviderSummary; commissionComparisonCents: number | null };
 type Tone = 'approved' | 'waiting' | 'confirm' | 'review' | 'today' | 'off' | 'voided';
@@ -352,6 +352,7 @@ function WaiverBlock({ lang, w, reload }: { lang: Language; w: Waiver; reload: (
 const HIDDEN_FROM_WORKER = ['MEAL_MISSING', 'MEAL_PREMIUM_OWED', 'MEAL_WAIVED', 'SECOND_MEAL_MISSING', 'REST_MISSING', 'REST_PREMIUM_OWED'];
 
 export default function MyPay({ language, year, month }: { language: Language; year: number; month: number }) {
+  setTcLanguage(language);
   const [days, setDays] = useState<DayView[] | null>(null);
   const [waiver, setWaiver] = useState<Waiver | null>(null);
   const [earn, setEarn] = useState<[Earnings, Earnings] | null>(null);
