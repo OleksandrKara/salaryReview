@@ -7,7 +7,7 @@ import VoidPanel from './VoidPanel';
 import AdjustPanel from './AdjustPanel';
 import ObviousNote from './ObviousNote';
 import { reasonLabel } from './BreakQuestions';
-import { type DayView, type Pattern, findingText, hhmm, hrs, tcFetch, usd } from '../lib/timecards';
+import { type DayView, type Pattern, findingText, hhmm, hrs, tcFetch, usd, setTcLanguage } from '../lib/timecards';
 
 const SEV = {
   INFO: 'bg-zinc-100 text-zinc-700',
@@ -216,6 +216,7 @@ function PatternBanner({ lang, patterns }: { lang: Language; patterns: Pattern[]
 }
 
 export default function TimecardsApproval({ role, language, businessName }: { role: string; language: Language; businessName: string }) {
+  setTcLanguage(language);
   const owner = role === 'OWNER';
   const [rows, setRows] = useState<DayView[] | null>(null);
   const [err, setErr] = useState('');
