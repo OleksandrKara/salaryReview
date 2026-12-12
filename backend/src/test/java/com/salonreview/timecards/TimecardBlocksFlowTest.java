@@ -228,6 +228,17 @@ class TimecardBlocksFlowTest {
     }
 
     @Test
+    void aWaiverTickedOnADayThatGrewPastSixHoursIsNotUsedAndDoesNotBlockTheConfirmation() {
+        jdbc.update("INSERT INTO meal_waiver_agreement (business_id, provider_id, text_version, text_body, signed_name, signed_via) "
+                + "VALUES (?, ?, 'v1', 'text', 'Yana', 'TEST')", businessId, providerId);
+        List<BlockInput> longDay = inputs("08:45-12:00", "12:30-19:00");
+        SubmitRequest withWaiver = new SubmitRequest(DAY.toString(), null, null, null, null, true, null, null, null, longDay, List.of());
+        DayView v = reviews.submit(businessId, providerId, withWaiver);
+        assertThat(v.mealWaiver()).isFalse();
+        assertThat(v.paidMinutes()).isGreaterThan(360);
+    }
+
+    @Test
     void aDayWithNoHoursNeedsANoteAndCannotBeApproved() {
         assertThatThrownBy(() -> reviews.submit(businessId, providerId, confirm(List.of(), null)))
                 .hasMessageContaining("note");
