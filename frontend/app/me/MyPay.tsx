@@ -62,7 +62,6 @@ function DayRow({ d, tone, waiverSigned, lang, open, onToggle, onDone }: {
   const locked = approved || (tone === 'today' && !blocks);
   const card = d.timecards[0];
   const [qs, setQs] = useState(() => initStates(d.breakQuestions ?? [], d.workerAnswers ?? []));
-  const [waiver, setWaiver] = useState(d.mealWaiver);
   const [note, setNote] = useState(d.note ?? '');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -71,7 +70,8 @@ function DayRow({ d, tone, waiverSigned, lang, open, onToggle, onDone }: {
   const manual = d.source === 'DRAFT' && d.appointments.length === 0 && d.status !== 'APPROVED' && tone !== 'today';
   const { wd, md } = weekday(d.date, lang);
   const field = 'block min-h-[44px] w-full min-w-0 max-w-full appearance-none rounded-md border border-zinc-300 bg-white px-3 py-2 text-base focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 sm:text-sm';
-  const waived = waiver && d.paidMinutes <= 360;
+  // A signed meal waiver always applies on days up to 6 hours: no box to tick, no meal question.
+  const waived = waiverSigned && d.paidMinutes <= 360;
   const shownIdx = (d.breakQuestions ?? []).map((q, i) => i).filter((i) => !(waived && d.breakQuestions[i].kind === 'MEAL'));
   const shownQs = shownIdx.map((i) => d.breakQuestions[i]);
   const shownStates = shownIdx.map((i) => qs[i]);
@@ -163,9 +163,7 @@ function DayRow({ d, tone, waiverSigned, lang, open, onToggle, onDone }: {
               ) : (
                 <p className="text-xs text-zinc-600">{t(lang, 'tcBqNoQuestions')}</p>
               )}
-              {waiverSigned && d.paidMinutes <= 360 && (
-                <label className="flex min-h-[44px] items-center gap-3"><input className="h-5 w-5 shrink-0" type="checkbox" checked={waiver} onChange={(e) => setWaiver(e.target.checked)} />{t(lang, 'tcUseWaiver')}</label>
-              )}
+              {waived && <p className="text-xs text-zinc-600">{t(lang, 'tcWaiverOnFile')}</p>}
               <label className="flex flex-col gap-1 text-xs">{t(lang, 'tcNote')}<input className={field} value={note} onChange={(e) => setNote(e.target.value)} /></label>
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
                 <button disabled={busy || !ready} onClick={submit} className="min-h-[44px] w-full rounded-md bg-zinc-900 px-4 py-2.5 text-sm text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2 disabled:opacity-50 sm:w-auto">{t(lang, 'tcConfirmDay')}</button>
