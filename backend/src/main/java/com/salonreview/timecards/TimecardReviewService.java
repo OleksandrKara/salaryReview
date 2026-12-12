@@ -108,7 +108,10 @@ public class TimecardReviewService {
 
     private DayView confirm(Long businessId, Long providerId, LocalDate date, DayCalc c, SubmitRequest req,
                             String mode, List<DayTimecard> cards, String proposed, String blocksJson) {
-        boolean waiver = Boolean.TRUE.equals(req.mealWaiver());
+        // The box is only offered on days up to 6 hours. If the day grew after it was ticked, the waiver is simply not
+        // used (the meal questions come back) instead of refusing the whole confirmation.
+        boolean waiver = Boolean.TRUE.equals(req.mealWaiver())
+                && (cards.isEmpty() || days.paidMinutesOf(cards, date, c.rateCents()) <= TimecardDayService.RULES.mealWaiverMaxMinutes());
         if (waiver && !days.activeWaiver(businessId, providerId)) throw bad("Sign the meal waiver first");
         boolean waiverEff = waiver || days.waiverAppliesOn(businessId, providerId, date);
         // Square days confirmed under the earlier rules keep them; everything else is judged by the pauses.

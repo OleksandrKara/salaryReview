@@ -97,7 +97,7 @@ function DayRow({ d, tone, waiverSigned, lang, open, onToggle, onDone }: {
     try {
       await tcFetch<DayView>('me/submit', 'POST', {
         date: d.date,
-        mealWaiver: waiver,
+        mealWaiver: waived,
         restsTaken: shownQs.every((q) => q.kind !== 'REST') || shownStates.filter((x) => x.kind === 'REST').every((x) => x.answer !== 'NO'),
         answers: toPayload(d.date, shownStates),
         note: note || null,

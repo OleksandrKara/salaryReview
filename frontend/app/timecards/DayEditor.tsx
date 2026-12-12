@@ -97,7 +97,7 @@ export default function DayEditor({ lang, day, isToday, waiverSigned, save, subm
       const v = await submit({
         ...payload(rows, removed),
         note: note.trim() || null,
-        mealWaiver: waiver,
+        mealWaiver: waived,
         ...(answers ? { answers: toPayload(day.date, states) } : {}),
       });
       setView(v);
