@@ -33,7 +33,6 @@ export default function DayEditor({ lang, day, isToday, waiverSigned, save, subm
   const [step, setStep] = useState<Step>(day.status === 'WORKER_CONFIRMED' ? 'done' : 'times');
   const [qs, setQs] = useState<QState[]>([]);
   const [note, setNote] = useState(day.note ?? '');
-  const [waiver, setWaiver] = useState(day.mealWaiver);
   const [saving, setSaving] = useState<SaveState>('idle');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -81,7 +80,8 @@ export default function DayEditor({ lang, day, isToday, waiverSigned, save, subm
   }
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
-  const waived = waiver && view.paidMinutes <= 360;
+  // A signed meal waiver always applies on days up to 6 hours: no box to tick, no meal question.
+  const waived = waiverSigned && view.paidMinutes <= 360;
   const shownIdx = (view.breakQuestions ?? []).map((_, i) => i).filter((i) => !(waived && view.breakQuestions[i].kind === 'MEAL'));
   const questions = shownIdx.map((i) => view.breakQuestions[i]);
   const states = shownIdx.map((i) => qs[i]).filter(Boolean);
@@ -146,9 +146,7 @@ export default function DayEditor({ lang, day, isToday, waiverSigned, save, subm
       {step === 'breaks' && (
         <>
           {questions.length > 0 && <BreakQuestions lang={lang} questions={questions} states={states} onChange={(ns) => setQs(qs.map((q, i) => { const k = shownIdx.indexOf(i); return k >= 0 ? ns[k] : q; }))} />}
-          {waiverSigned && view.paidMinutes <= 360 && (
-            <label className="flex min-h-[44px] items-center gap-3 text-sm"><input className="h-5 w-5 shrink-0" type="checkbox" checked={waiver} onChange={(e) => setWaiver(e.target.checked)} />{t(lang, 'tcUseWaiver')}</label>
-          )}
+          {waived && <p className="text-xs text-zinc-600">{t(lang, 'tcWaiverOnFile')}</p>}
           {err && <div role="alert" className="text-sm text-red-700">{err}</div>}
           <button type="button" className={primary} disabled={busy || !complete(states)} onClick={() => send(true)}>{busy ? t(lang, 'tbSaving') : t(lang, 'tbSend')}</button>
           <button type="button" className={secondary} onClick={() => { setStep('times'); goTop(); }}>{t(lang, 'tbBack')}</button>

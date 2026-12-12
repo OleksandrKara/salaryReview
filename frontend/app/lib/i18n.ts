@@ -407,6 +407,7 @@ const STRINGS = {
   tcMealStart: { EN: 'Meal start', RU: 'Начало обеда' },
   tcMealEnd: { EN: 'Meal end', RU: 'Конец обеда' },
   tcRestsTaken: { EN: 'I took my paid 10 minute rests', RU: 'Я использовала оплачиваемые перерывы по 10 минут' },
+  tcWaiverOnFile: { EN: 'Your meal waiver is on file: no meal break is needed on days up to 6 hours.', RU: 'Ваш отказ от обеда подписан: в дни до 6 часов обед не нужен.' },
   tcUseWaiver: { EN: 'I waive my meal period for this short day', RU: 'Отказываюсь от обеда в этот короткий день' },
   tcNote: { EN: 'Note', RU: 'Комментарий' },
   tcWaiverTitle: { EN: 'Meal period waiver', RU: 'Отказ от обеденного перерыва' },
