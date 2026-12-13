@@ -28,7 +28,7 @@ public final class TimecardDtos {
 
     /** Breaks that are visible in the pauses between blocks, so nobody is asked about them. */
     public record ObviousDto(SpanDto mealPause, int restsRequired, int restsCovered, List<SpanDto> restPauses,
-                             boolean nothingToAsk) {}
+                             boolean nothingToAsk, int restPaidMinutes) {}
 
     /** A block as sent by the client. Times are instants; labels are only used for blocks the person added. */
     public record BlockInput(String key, String start, String end, String label) {}

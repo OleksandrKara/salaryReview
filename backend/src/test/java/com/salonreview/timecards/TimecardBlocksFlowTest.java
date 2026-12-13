@@ -133,7 +133,7 @@ class TimecardBlocksFlowTest {
         List<BlockInput> times = inputs("08:45-10:45", "13:15-16:15", "16:15-19:15");
         DayView step2 = reviews.submit(businessId, providerId, confirm(times, null));
         assertThat(step2.status()).isEqualTo("PROPOSED");
-        assertThat(step2.paidMinutes()).isEqualTo(480);
+        assertThat(step2.paidMinutes()).isEqualTo(490); // 480 worked + 10 paid for the rest covered by a pause
         assertThat(step2.breakQuestions()).singleElement().satisfies(q -> {
             assertThat(q.kind()).isEqualTo("REST");
             assertThat(q.stretchStart()).isEqualTo(at("13:15").toString());
@@ -161,7 +161,7 @@ class TimecardBlocksFlowTest {
         // Read back from Square the day keeps its blocks, pay and the pause that covered the other rest.
         DayView back = view();
         assertThat(back.source()).isEqualTo("SQUARE");
-        assertThat(back.paidMinutes()).isEqualTo(480);
+        assertThat(back.paidMinutes()).isEqualTo(490);
         assertThat(back.blocks()).hasSize(3);
         assertThat(back.findings()).extracting(FindingDto::code).doesNotContain("REST_MISSING");
         assertThatThrownBy(() -> reviews.saveBlocks(businessId, providerId,
@@ -214,7 +214,7 @@ class TimecardBlocksFlowTest {
         DayView fixed = reviews.adjustBlocks(businessId, ownerId, "OWNER", providerId, DAY,
                 inputs("08:45-11:00", "13:15-16:15", "16:15-19:15"), List.of(), "Finished at 11");
         assertThat(fixed.status()).isEqualTo("NEEDS_REVIEW");
-        assertThat(fixed.paidMinutes()).isEqualTo(495);
+        assertThat(fixed.paidMinutes()).isEqualTo(505);
         assertThat(fixed.blocks().get(0).end()).isEqualTo(at("11:00").toString());
         assertThatThrownBy(() -> reviews.adjustBlocks(businessId, ownerId, "OWNER", providerId, DAY, times, List.of(), " "))
                 .hasMessageContaining("reason");

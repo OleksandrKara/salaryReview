@@ -50,6 +50,27 @@ class CaWagePolicyTest {
     }
 
     @Test
+    @DisplayName("Rests evidenced only by unpaid pauses are paid: +10 minutes each, never more than the day requires")
+    void restsInsideUnpaidPausesArePaid() {
+        LocalDate d = LocalDate.of(2026, 12, 8);
+        // Dec 8: 9:00-19:00 with two 30 minute pauses = 9 h paid, 2 rests required (6 to 10 h)
+        DayInput base = day(d, "09:00", "19:00", unpaid(d, "13:00", "13:30"), unpaid(d, "16:00", "16:30"));
+        assertThat(POLICY.analyzeDay(base, RATE).paidMinutes()).isEqualTo(540);
+        DayInput twoRests = new DayInput(d, base.timecards(), false, false, 2, null, 2);
+        DayAnalysis an = POLICY.analyzeDay(twoRests, RATE);
+        assertThat(an.paidMinutes()).isEqualTo(560);
+        assertThat(an.restsEvidenced()).isEqualTo(2);
+        // more pauses than rests required: only the required ones are paid
+        assertThat(POLICY.analyzeDay(new DayInput(d, base.timecards(), false, false, 5, null, 5), RATE).paidMinutes())
+                .isEqualTo(560);
+        // the credit is paid time, so it counts toward daily overtime
+        DayInput longDay = day(d, "08:00", "18:00", unpaid(d, "12:00", "12:30"));
+        DayAnalysis ot = POLICY.analyzeDay(new DayInput(d, longDay.timecards(), false, false, 2, null, 2), RATE);
+        assertThat(ot.paidMinutes()).isEqualTo(570 + 20);
+        assertThat(POLICY.dailyPay(d, ot.paidMinutes()).overtimeMinutes()).isEqualTo(590 - 480);
+    }
+
+    @Test
     @DisplayName("October golden: 119.25 h, 4.92 h overtime, gross 2251.60 at 18.50")
     void octoberTotals() {
         int[] minutes = {150, 270, 480, 180, 390, 270, 390, 570, 450, 375, 240, 180, 225, 210, 420, 360, 300, 360,

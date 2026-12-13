@@ -78,9 +78,16 @@ public final class TimecardTypes {
             boolean mealWaiver,
             boolean restNotProvided,
             int extraRestConfirmed,
-            LocalDate freeGapAckSignedAt) {
+            LocalDate freeGapAckSignedAt,
+            int pauseRests) {
         public DayInput {
             timecards = List.copyOf(timecards);
+        }
+
+        /** Rests that are only evidenced by unpaid pauses carry no pay of their own: see {@code pauseRests}. */
+        public DayInput(LocalDate date, List<DayTimecard> timecards, boolean mealWaiver, boolean restNotProvided,
+                        int extraRestConfirmed, LocalDate freeGapAckSignedAt) {
+            this(date, timecards, mealWaiver, restNotProvided, extraRestConfirmed, freeGapAckSignedAt, 0);
         }
 
         public DayInput(LocalDate date, List<DayTimecard> timecards, boolean mealWaiver, boolean restNotProvided,

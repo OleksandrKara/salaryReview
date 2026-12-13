@@ -153,11 +153,11 @@ public class TimecardDayService {
                 if (!restNotProvided) covered = rests.restsCovered();
             }
             if (covered > 0) {
-                analysis = policy.analyzeDay(new DayInput(date, cards, mealWaiver, restNotProvided, covered, ack), r);
+                analysis = policy.analyzeDay(new DayInput(date, cards, mealWaiver, restNotProvided, covered, ack, covered), r);
             }
             if (review != null && review.restConfirmed() && analysis.restsRequired() > analysis.restsEvidenced()) {
                 analysis = policy.analyzeDay(new DayInput(date, cards, mealWaiver, restNotProvided,
-                        covered + analysis.restsRequired() - analysis.restsEvidenced(), ack), r);
+                        covered + analysis.restsRequired() - analysis.restsEvidenced(), ack, covered), r);
             }
         }
 
@@ -238,8 +238,11 @@ public class TimecardDayService {
     private static ObviousDto obviousDto(DayCalc c, List<BreakQuestionDto> questions) {
         ObviousBreaks.Rests r = c.rests();
         if (r == null) return null;
+        boolean notProvided = c.review() != null && c.review().restNotProvided();
+        int paidRests = notProvided || c.analysis() == null ? 0 : Math.min(r.restsCovered(), c.analysis().restsRequired());
         return new ObviousDto(span(r.mealPause()), r.restsRequired(), r.restsCovered(),
-                r.restPauses().stream().map(TimecardDayService::span).toList(), questions.isEmpty());
+                r.restPauses().stream().map(TimecardDayService::span).toList(), questions.isEmpty(),
+                paidRests * RULES.restMinutes());
     }
 
     private static SpanDto span(TimeSpan s) {
