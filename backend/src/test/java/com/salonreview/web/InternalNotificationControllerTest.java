@@ -291,6 +291,27 @@ class InternalNotificationControllerTest {
     }
 
     @Test
+    @DisplayName("rebooking-promo/enroll: a visit on a later day is not put in the group now; it is enrolled on the visit day")
+    void enrollForALaterVisitWaitsForTheVisitDay() throws Exception {
+        when(props.getKey()).thenReturn("secret");
+        when(promoSigner.verify("REBOOK10", 9999999999L, "sig123")).thenReturn(true);
+        String later = java.time.Instant.now().plus(java.time.Duration.ofDays(10)).toString();
+        String body = "{\"squareCustomerId\":\"cust1\",\"expEpochSeconds\":9999999999,\"signature\":\"sig123\","
+                + "\"appointmentStartAt\":\"" + later + "\"}";
+
+        mvc.perform(post("/api/internal/rebooking-promo/enroll")
+                        .header("X-Internal-Api-Key", "secret")
+                        .contentType("application/json").content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enrolled").value(true))
+                .andExpect(jsonPath("$.activation").value("visit_day"));
+
+        verify(square, org.mockito.Mockito.never()).addCustomerToGroup(any(), any());
+        org.mockito.Mockito.verifyNoInteractions(groupMembershipRepository);
+        verify(telegram).sendRebookingPromoAlert(any(), any(), any(), any(), any());
+    }
+
+    @Test
     @DisplayName("rebooking-promo/enroll: valid signature but already-expired exp → not enrolled")
     void enrollExpiredNotEnrolled() throws Exception {
         when(props.getKey()).thenReturn("secret");
@@ -640,8 +661,10 @@ class InternalNotificationControllerTest {
                         .contentType("application/json").content("{\"squareCustomerId\":\"cust1\",\"expEpochSeconds\":9999999999,"
                                 + "\"signature\":\"sig123\",\"promoCode\":\"VIP10\",\"appointmentStartAt\":\"" + inside + "\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.enrolled").value(true));
-        verify(square).addCustomerToGroup("cust1", "grp1");
+                .andExpect(jsonPath("$.enrolled").value(true))
+                .andExpect(jsonPath("$.activation").value("visit_day"));
+        // accepted, and put in the group on the day of the visit (PromoVisitDayEnrollmentService)
+        verify(square, org.mockito.Mockito.never()).addCustomerToGroup(any(), any());
     }
 
     @Test

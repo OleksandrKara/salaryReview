@@ -6,6 +6,7 @@ import com.salonreview.domain.SameDayRebookingGroupMembership;
 import com.salonreview.repo.SameDayRebookingGroupMembershipRepository;
 import com.salonreview.sms.PromoConfigService;
 import com.salonreview.sms.RebookingPromoSigner;
+import com.salonreview.sms.SameDayRebookingTriggerService;
 import com.salonreview.repo.BusinessRepository;
 import com.salonreview.sms.TwilioSmsService;
 import com.salonreview.square.SquareClientProvider;
@@ -274,6 +275,17 @@ public class InternalNotificationController {
             return Map.of("enrolled", false, "reason", "not_configured");
         }
         String groupId = terms.get().squareCustomerGroupId();
+        // The discount is taken off when the visit is paid. For a visit on a later day the client joins the group on
+        // that day (PromoVisitDayEnrollmentService); joining now and leaving at midnight meant no discount at checkout.
+        Instant visitAt = parseInstantOrNull(body.appointmentStartAt());
+        java.time.LocalDate visitDay = visitAt == null ? null : visitAt.atZone(SameDayRebookingTriggerService.SALON_ZONE).toLocalDate();
+        if (visitDay != null && visitDay.isAfter(java.time.LocalDate.now(SameDayRebookingTriggerService.SALON_ZONE))) {
+            sendPromoAlert(businessId, body);
+            return Map.of("enrolled", true, "activation", "visit_day");
+        }
+        if (visitDay != null && visitDay.plusDays(1).atStartOfDay(SameDayRebookingTriggerService.SALON_ZONE).toInstant().isAfter(expiresAt)) {
+            expiresAt = visitDay.plusDays(1).atStartOfDay(SameDayRebookingTriggerService.SALON_ZONE).toInstant();
+        }
         try {
             squareClientProvider.forBusiness(businessId)
                     .addCustomerToGroup(body.squareCustomerId(), groupId);
@@ -287,11 +299,24 @@ public class InternalNotificationController {
                 .groupId(groupId)
                 .expiresAt(expiresAt)
                 .build());
-        // Best-effort, doesn't affect the "enrolled" outcome above — matches how every other
-        // notification in this codebase is decoupled from the primary action it accompanies.
+        sendPromoAlert(businessId, body);
+        return Map.of("enrolled", true);
+    }
+
+    /** Best-effort, doesn't affect the "enrolled" outcome — matches how every other notification in this codebase is
+     * decoupled from the primary action it accompanies. */
+    private void sendPromoAlert(Long businessId, RebookingPromoEnrollRequest body) {
         telegram.sendRebookingPromoAlert(businessId, body.customerName(), body.phoneNumber(), body.appointmentStartAt(),
                 resolveTechnicianName(businessId, body.squareCustomerId(), body.appointmentStartAt()));
-        return Map.of("enrolled", true);
+    }
+
+    private static Instant parseInstantOrNull(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return Instant.parse(value);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /** Best-effort display name of the technician on the just-created booking (matched by customer

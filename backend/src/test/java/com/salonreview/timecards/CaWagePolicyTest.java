@@ -71,6 +71,19 @@ class CaWagePolicyTest {
     }
 
     @Test
+    @DisplayName("Dec 7 and Dec 8 as they were confirmed: two paid rests each, +20 minutes")
+    void december7And8() {
+        LocalDate d7 = LocalDate.of(2026, 12, 7);
+        DayInput seventh = day(d7, "09:45", "21:05", unpaid(d7, "12:05", "13:30"), unpaid(d7, "15:40", "17:00"), unpaid(d7, "19:00", "19:55"));
+        assertThat(POLICY.analyzeDay(seventh, RATE).paidMinutes()).isEqualTo(460);
+        assertThat(POLICY.analyzeDay(new DayInput(d7, seventh.timecards(), false, false, 2, null, 2), RATE).paidMinutes()).isEqualTo(480);
+        LocalDate d8 = LocalDate.of(2026, 12, 8);
+        DayInput eighth = day(d8, "09:00", "19:00", unpaid(d8, "13:00", "13:30"), unpaid(d8, "16:00", "16:30"));
+        assertThat(POLICY.analyzeDay(eighth, RATE).paidMinutes()).isEqualTo(540);
+        assertThat(POLICY.analyzeDay(new DayInput(d8, eighth.timecards(), false, false, 2, null, 2), RATE).paidMinutes()).isEqualTo(560);
+    }
+
+    @Test
     @DisplayName("October golden: 119.25 h, 4.92 h overtime, gross 2251.60 at 18.50")
     void octoberTotals() {
         int[] minutes = {150, 270, 480, 180, 390, 270, 390, 570, 450, 375, 240, 180, 225, 210, 420, 360, 300, 360,
