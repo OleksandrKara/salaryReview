@@ -268,6 +268,7 @@ const STRINGS = {
   tbByTimes: { EN: 'Breaks confirmed by block times', RU: 'Перерывы подтверждены по времени блоков' },
   tbPartlyByTimes: { EN: 'Seen from block times', RU: 'Видно по времени блоков' },
   tbMealSeen: { EN: 'Meal: pause {from}-{to}', RU: 'Обед: пауза {from}-{to}' },
+  tbRestPaid: { EN: 'Paid for the rests inside these pauses: +{min} min', RU: 'Оплата отдыха внутри этих пауз: +{min} мин' },
   tbRestSeen: { EN: 'Rest {n} of {total}: pause {pauses}', RU: 'Отдых {n} из {total}: пауза {pauses}' },
   tbStretchMeal: { EN: 'From {from} to {to} there is no 30 minute pause in your times.', RU: 'С {from} до {to} по времени нет паузы в 30 минут.' },
   tbStretchRest: { EN: 'From {from} to {to} there is no 10 minute pause in your times.', RU: 'С {from} до {to} по времени нет паузы в 10 минут.' },

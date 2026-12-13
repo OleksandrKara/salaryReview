@@ -133,6 +133,10 @@ public final class CaWagePolicy {
             }
         }
 
+        // A rest is paid time. When the only sign of a rest is an unpaid pause, its 10 minutes are paid out of that pause
+        // (nothing is written to Square): they count as paid time for pay, overtime and the totals.
+        long restCredit = (long) Math.min(day.pauseRests(), restsRequired) * rules.restMinutes();
+        paid += restCredit;
         DayPay pay = dailyPay(d, paid);
         if (pay.overtimeMinutes() > 0) {
             findings.add(new Finding(FindingCode.OVERTIME_DAILY, d, pay.overtimeMinutes(), "Daily overtime over 8 hours"));

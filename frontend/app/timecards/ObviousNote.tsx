@@ -18,6 +18,7 @@ export default function ObviousNote({ lang, day }: { lang: Language; day: DayVie
           {tf(lang, 'tbRestSeen', { n: String(o.restsCovered), total: String(o.restsRequired), pauses: o.restPauses.map((p) => `${hhmm(p.start)}-${hhmm(p.end)}`).join(', ') })}
         </div>
       )}
+      {o.restPaidMinutes > 0 && <div>{tf(lang, 'tbRestPaid', { min: String(o.restPaidMinutes) })}</div>}
     </div>
   );
 }
