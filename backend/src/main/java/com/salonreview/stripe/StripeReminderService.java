@@ -20,12 +20,13 @@ import java.util.List;
 /**
  * Tells the staff chat in Telegram when an invoice was sent and is still not paid after a set number of hours (48 by
  * default), like the unsigned agreement reminder. Each invoice is checked with Stripe first, so a paid or voided one
- * is never reminded. Nothing goes to the student.
+ * is never reminded. Nothing goes to the student. Reminders go out between 9:00 and 20:59 Pacific only.
  */
 @Service
 public class StripeReminderService {
 
     private static final Logger log = LoggerFactory.getLogger(StripeReminderService.class);
+    private static final java.time.ZoneId ZONE = java.time.ZoneId.of("America/Los_Angeles");
 
     /** {@code repeatHours} 0 = remind once. */
     public record Settings(boolean enabled, int hours, int repeatHours) {
@@ -87,10 +88,20 @@ public class StripeReminderService {
         return sent;
     }
 
+    /** Managers read the chat during the working day: a reminder that falls due at night waits for the morning. */
+    static final int FIRST_HOUR = 9;
+    static final int LAST_HOUR = 20;
+
+    static boolean withinWorkingHours(Instant now) {
+        int hour = now.atZone(ZONE).getHour();
+        return hour >= FIRST_HOUR && hour <= LAST_HOUR;
+    }
+
     int remind(long businessId) {
         Settings s = get(businessId);
         if (!s.enabled()) return 0;
         Instant now = clock.instant();
+        if (!withinWorkingHours(now)) return 0;
         List<Due> due = jdbc.query("""
                 SELECT id, lead_id, livemode, student_name, course_name, amount_cents, due_date, sent_at, reminder_count
                 FROM stripe_invoice
