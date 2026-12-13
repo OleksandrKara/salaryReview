@@ -59,7 +59,7 @@ public class SameDayRebookingTriggerService {
     static final LocalTime NEXT_DAY_SEND = LocalTime.of(10, 0);
     static final LocalTime EMAIL_FOLLOW_UP = LocalTime.of(19, 0);
     /** DST-safe — always resolves to the salon's real local midnight, not a fixed UTC offset. */
-    static final ZoneId SALON_ZONE = ZoneId.of("America/Los_Angeles");
+    public static final ZoneId SALON_ZONE = ZoneId.of("America/Los_Angeles");
 
     record Schedule(Instant sendDueAt, Instant promoExpiresAt) {}
 
