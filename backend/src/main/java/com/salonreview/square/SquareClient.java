@@ -1111,6 +1111,168 @@ public class SquareClient {
         return resp == null || resp.invoices() == null ? List.of() : resp.invoices();
     }
 
+    // ---- deposit invoices (PMU): the same order + invoice the managers make by hand in Square ----
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper RAW = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    /** The catalog variation of the item called "Deposit" (cached), or empty when the account has none. */
+    public java.util.Optional<String> depositVariationId() {
+        if (depositVariationId != null) return java.util.Optional.of(depositVariationId);
+        com.fasterxml.jackson.databind.JsonNode resp = throttled(() -> http.post()
+                .uri("/v2/catalog/search-catalog-items")
+                .body(Map.of("text_filter", "Deposit", "limit", 20))
+                .retrieve()
+                .body(com.fasterxml.jackson.databind.JsonNode.class));
+        if (resp != null) {
+            for (com.fasterxml.jackson.databind.JsonNode item : resp.path("items")) {
+                if (!"Deposit".equalsIgnoreCase(item.path("item_data").path("name").asText())) continue;
+                String id = item.path("item_data").path("variations").path(0).path("id").asText(null);
+                if (id != null) {
+                    depositVariationId = id;
+                    return java.util.Optional.of(id);
+                }
+            }
+        }
+        return java.util.Optional.empty();
+    }
+
+    private volatile String depositVariationId;
+
+    /** An order with the one deposit line at the given price, for the invoice to bill. */
+    public String createDepositOrder(String customerId, String variationId, long cents, String idempotencyKey) {
+        Map<String, Object> line = new LinkedHashMap<>();
+        line.put("catalog_object_id", variationId);
+        line.put("quantity", "1");
+        line.put("base_price_money", Map.of("amount", cents, "currency", "USD"));
+        Map<String, Object> order = new LinkedHashMap<>();
+        order.put("location_id", locationId);
+        order.put("customer_id", customerId);
+        order.put("line_items", List.of(line));
+        com.fasterxml.jackson.databind.JsonNode resp = throttled(() -> http.post()
+                .uri("/v2/orders")
+                .body(Map.of("idempotency_key", idempotencyKey, "order", order))
+                .retrieve()
+                .body(com.fasterxml.jackson.databind.JsonNode.class));
+        String id = resp == null ? null : resp.path("order").path("id").asText(null);
+        if (id == null) throw new IllegalStateException("Square did not return an order id");
+        return id;
+    }
+
+    /** A draft invoice by email for the order, due on {@code dueDate}, payable by card or bank, with Square's own
+     * reminders to the client one and three days after the due date. Not sent until {@link #publishInvoice}. */
+    public DepositInvoice createInvoice(String orderId, String customerId, java.time.LocalDate dueDate, String idempotencyKey) {
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("request_type", "BALANCE");
+        request.put("due_date", dueDate.toString());
+        request.put("tipping_enabled", false);
+        request.put("reminders", List.of(Map.of("relative_scheduled_days", 1), Map.of("relative_scheduled_days", 3)));
+        Map<String, Object> methods = new LinkedHashMap<>();
+        methods.put("card", true);
+        methods.put("bank_account", true);
+        methods.put("square_gift_card", false);
+        methods.put("buy_now_pay_later", false);
+        methods.put("cash_app_pay", false);
+        Map<String, Object> invoice = new LinkedHashMap<>();
+        invoice.put("location_id", locationId);
+        invoice.put("order_id", orderId);
+        invoice.put("primary_recipient", Map.of("customer_id", customerId));
+        invoice.put("payment_requests", List.of(request));
+        invoice.put("delivery_method", "EMAIL");
+        invoice.put("accepted_payment_methods", methods);
+        invoice.put("title", "Deposit");
+        invoice.put("description", "We appreciate your business.");
+        com.fasterxml.jackson.databind.JsonNode resp = throttled(() -> http.post()
+                .uri("/v2/invoices")
+                .body(Map.of("idempotency_key", idempotencyKey, "invoice", invoice))
+                .retrieve()
+                .body(com.fasterxml.jackson.databind.JsonNode.class));
+        if (resp == null || resp.path("invoice").isMissingNode()) throw new IllegalStateException("Square did not return an invoice");
+        return DepositInvoice.from(resp.path("invoice"));
+    }
+
+    /** Sends the draft invoice to the client by email. */
+    public DepositInvoice publishInvoice(String invoiceId, int version, String idempotencyKey) {
+        com.fasterxml.jackson.databind.JsonNode resp = throttled(() -> http.post()
+                .uri("/v2/invoices/{id}/publish", invoiceId)
+                .body(Map.of("version", version, "idempotency_key", idempotencyKey))
+                .retrieve()
+                .body(com.fasterxml.jackson.databind.JsonNode.class));
+        if (resp == null || resp.path("invoice").isMissingNode()) throw new IllegalStateException("Square did not confirm the invoice");
+        return DepositInvoice.from(resp.path("invoice"));
+    }
+
+    public DepositInvoice cancelInvoice(String invoiceId, int version) {
+        com.fasterxml.jackson.databind.JsonNode resp = throttled(() -> http.post()
+                .uri("/v2/invoices/{id}/cancel", invoiceId)
+                .body(Map.of("version", version))
+                .retrieve()
+                .body(com.fasterxml.jackson.databind.JsonNode.class));
+        if (resp == null || resp.path("invoice").isMissingNode()) throw new IllegalStateException("Square did not confirm the cancellation");
+        return DepositInvoice.from(resp.path("invoice"));
+    }
+
+    public java.util.Optional<DepositInvoice> invoiceById(String invoiceId) {
+        com.fasterxml.jackson.databind.JsonNode resp = throttled(() -> http.get()
+                .uri("/v2/invoices/{id}", invoiceId)
+                .retrieve()
+                .body(com.fasterxml.jackson.databind.JsonNode.class));
+        return resp == null || resp.path("invoice").isMissingNode()
+                ? java.util.Optional.empty() : java.util.Optional.of(DepositInvoice.from(resp.path("invoice")));
+    }
+
+    /** Recent invoices of the location (newest first, up to 100) in the shape the deposit screens use. */
+    public List<DepositInvoice> recentDepositInvoices() {
+        return searchDepositInvoices(Map.of("location_ids", List.of(locationId)));
+    }
+
+    public List<DepositInvoice> depositInvoicesForCustomer(String customerId) {
+        if (customerId == null || customerId.isBlank()) return List.of();
+        return searchDepositInvoices(Map.of("location_ids", List.of(locationId), "customer_ids", List.of(customerId)));
+    }
+
+    private List<DepositInvoice> searchDepositInvoices(Map<String, Object> filter) {
+        com.fasterxml.jackson.databind.JsonNode resp = throttled(() -> http.post()
+                .uri("/v2/invoices/search")
+                .body(Map.of("query", Map.of("filter", filter, "sort", Map.of("field", "INVOICE_SORT_DATE", "order", "DESC")), "limit", 100))
+                .retrieve()
+                .body(com.fasterxml.jackson.databind.JsonNode.class));
+        List<DepositInvoice> out = new ArrayList<>();
+        if (resp != null) for (com.fasterxml.jackson.databind.JsonNode n : resp.path("invoices")) out.add(DepositInvoice.from(n));
+        return out;
+    }
+
+    /** The names of the lines on a Square order, to tell a deposit invoice from any other. */
+    public List<String> orderLineNames(String orderId) {
+        com.fasterxml.jackson.databind.JsonNode resp = throttled(() -> http.get()
+                .uri("/v2/orders/{id}", orderId)
+                .retrieve()
+                .body(com.fasterxml.jackson.databind.JsonNode.class));
+        List<String> names = new ArrayList<>();
+        if (resp != null) for (com.fasterxml.jackson.databind.JsonNode li : resp.path("order").path("line_items")) names.add(li.path("name").asText(""));
+        return names;
+    }
+
+    /** What this token may do, from Square's token status (OAuth tokens only); empty when Square does not say. */
+    public List<String> tokenScopes() {
+        com.fasterxml.jackson.databind.JsonNode resp = throttled(() -> http.post()
+                .uri("/oauth2/token/status")
+                .body(Map.of())
+                .retrieve()
+                .body(com.fasterxml.jackson.databind.JsonNode.class));
+        List<String> scopes = new ArrayList<>();
+        if (resp != null) for (com.fasterxml.jackson.databind.JsonNode n : resp.path("scopes")) scopes.add(n.asText());
+        return scopes;
+    }
+
+    /** Puts an email address on a customer that has none, so the invoice has somewhere to go. */
+    public void setCustomerEmail(String customerId, String email) {
+        throttled(() -> http.put()
+                .uri("/v2/customers/{id}", customerId)
+                .body(Map.of("email_address", email))
+                .retrieve()
+                .toBodilessEntity());
+    }
+
     /** Every recent invoice for the whole location (no customer filter) — for surfacing paid
      * deposits that haven't been turned into a prepaid package yet. Same single-page, sorted-DESC,
      * capped-at-100 shape as {@link #invoicesForCustomer} — "recent", not a full historical scan. */
