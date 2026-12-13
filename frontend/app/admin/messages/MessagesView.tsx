@@ -31,7 +31,6 @@ import ImageViewer, { type ViewerImage } from '../../components/ImageViewer';
 import { addFiles, emailFileItems, isPicture, mmsFileItems } from '../../lib/attachments';
 import EmailComposer, { EMPTY_EMAIL_DRAFT, type EmailDraft } from './EmailComposer';
 import EmailTemplatePanel, { type TemplateLetter } from './EmailTemplatePanel';
-import QuickInvoiceDialog from './QuickInvoiceDialog';
 import { emailOfKey, isEmailKey } from '../../lib/conversationKey';
 import { hasBoldMarkers, isOverSmsLimit, parseBold, SEND_UNKNOWN_MESSAGE, sendFailureMessage, smsLengthWarning, stripBoldMarkers } from './smsText';
 
@@ -259,15 +258,6 @@ export default function MessagesView({
   // closed on every new conversation so it doesn't carry over from whichever contact was open
   // before, matching how the thread itself always opens fresh.
   const [showContactPanel, setShowContactPanel] = useState(false);
-  const [showInvoice, setShowInvoice] = useState(false);
-  const [invoiceEnabled, setInvoiceEnabled] = useState(false);
-  useEffect(() => {
-    if (!canOpenLead) return;
-    fetch('/api/leads/invoice-availability', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { enabled?: boolean } | null) => setInvoiceEnabled(!!d?.enabled))
-      .catch(() => setInvoiceEnabled(false));
-  }, [canOpenLead]);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -1433,20 +1423,6 @@ export default function MessagesView({
                 </svg>
                 <span className="max-[420px]:sr-only">Lead</span>
               </a>}
-              {canOpenLead && invoiceEnabled && !emailOnly && (
-                <button
-                  type="button"
-                  data-testid="thread-header-invoice-button"
-                  onClick={() => setShowInvoice(true)}
-                  aria-label="Send a deposit invoice"
-                  className="flex h-10 min-w-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-white px-3 text-xs font-semibold text-zinc-800 shadow-sm ring-1 ring-zinc-300 hover:bg-zinc-50 sm:h-9"
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                    <path d="M14 2H6a2 2 0 0 0-2 2v16l3-2 2 2 2-2 2 2 3-2V8z" /><path d="M14 2v6h6" /><path d="M9 13h6" /><path d="M9 9h2" />
-                  </svg>
-                  <span className="max-[420px]:sr-only">Invoice</span>
-                </button>
-              )}
               <ConversationMenu
                 phoneNumber={selectedPhone}
                 blocked={selectedConversation?.blocked ?? false}
@@ -1943,7 +1919,6 @@ export default function MessagesView({
           />
         </div>
       ) : null}
-      {showInvoice && selectedPhone && <QuickInvoiceDialog key={selectedPhone} phone={selectedPhone} onClose={() => setShowInvoice(false)} />}
     </div>
   );
 }
