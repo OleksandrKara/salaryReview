@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useRef, useState } from 'react';
 import AgreementPanel from './AgreementPanel';
 import InvoicePanel from './InvoicePanel';
+import DepositInvoiceSection from '../DepositInvoiceSection';
 import { t, tf } from '../../../lib/i18n';
 import VipIcon from '../../messages/VipIcon';
 import SmsConsentIcon from '../../messages/SmsConsentIcon';
@@ -472,6 +473,7 @@ export default function LeadCard({ initial, language = null, stopFunnel = null, 
       {lead.academy && (
         <InvoicePanel leadId={lead.id} defaultName={data.nameInfo?.name ?? lead.name} isOwner={isOwner} onChanged={reload} />
       )}
+      {!lead.academy && <DepositInvoiceSection leadId={lead.id} />}
 
       <ReminderSheet
         open={sheet} title={t(language, 'remSheetTitle')} subtitle={title} language={language} onClose={() => setSheet(false)}

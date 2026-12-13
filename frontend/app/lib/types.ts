@@ -3169,3 +3169,16 @@ export interface SignNowAgreementSettings {
   invites: SignNowInviteUsage;
   trial: { command: string | null; documentId: string | null; signingLink: string | null; report: string | null; hasPdf: boolean; updatedAt: string } | null;
 }
+
+// PMU deposit invoices sent through Square (see backend deposit package).
+export interface DepositInvoice {
+  id: number; squareInvoiceId: string | null; number: string | null; status: string; amountCents: number; paidCents: number;
+  dueDate: string | null; createdAt: string | null; publicUrl: string | null; origin: string; lastError: string | null;
+  remindedThreeDaysAt: string | null; remindedOneDayAt: string | null;
+}
+export interface DepositPanel {
+  blocked: 'NO_SQUARE' | 'NO_DEPOSIT_ITEM' | null; name: string | null; email: string | null; hasSquareCustomer: boolean;
+  defaultCents: number; chips: number[];
+  appointment: { startAt: string; threeDayReminder: boolean; threeDayDate: string | null; oneDayDate: string } | null;
+  invoices: DepositInvoice[];
+}
