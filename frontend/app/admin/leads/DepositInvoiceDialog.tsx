@@ -150,7 +150,6 @@ export default function DepositInvoiceDialog({ leadId, phone, onClose, onChanged
         {state === 'ready' && panel && (
           <>
             {panel.blocked === 'NO_SQUARE' && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-amber-900 ring-1 ring-amber-200">Square is not connected for this business.</p>}
-            {panel.blocked === 'NO_DEPOSIT_ITEM' && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-amber-900 ring-1 ring-amber-200">There is no &quot;Deposit&quot; item in Square, so an invoice cannot be made.</p>}
             {!panel.blocked && !panel.hasSquareCustomer && (
               <p className="rounded-lg bg-amber-50 p-3 text-amber-900 ring-1 ring-amber-200">
                 This lead has no Square profile yet. Match it on the <Link className="underline" href={`/admin/leads/${id}`}>lead card</Link> first.

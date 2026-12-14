@@ -1115,35 +1115,55 @@ public class SquareClient {
 
     private static final com.fasterxml.jackson.databind.ObjectMapper RAW = new com.fasterxml.jackson.databind.ObjectMapper();
 
-    /** The catalog variation of the item called "Deposit" (cached), or empty when the account has none. */
-    public java.util.Optional<String> depositVariationId() {
-        if (depositVariationId != null) return java.util.Optional.of(depositVariationId);
-        com.fasterxml.jackson.databind.JsonNode resp = throttled(() -> http.post()
-                .uri("/v2/catalog/search-catalog-items")
-                .body(Map.of("text_filter", "Deposit", "limit", 20))
-                .retrieve()
-                .body(com.fasterxml.jackson.databind.JsonNode.class));
-        if (resp != null) {
-            for (com.fasterxml.jackson.databind.JsonNode item : resp.path("items")) {
-                if (!"Deposit".equalsIgnoreCase(item.path("item_data").path("name").asText())) continue;
-                String id = item.path("item_data").path("variations").path(0).path("id").asText(null);
-                if (id != null) {
-                    depositVariationId = id;
-                    return java.util.Optional.of(id);
+    /**
+     * The catalog variation of the "Deposit" item priced exactly {@code cents}, when the account has one. The PMU
+     * account keeps one Deposit item per price ($20, $50, $100, $200, $300, $400), all appointment services, so the
+     * search must ask for that product type too. Cached for ten minutes.
+     */
+    public java.util.Optional<String> depositVariationFor(long cents) {
+        if (depositVariations == null || System.currentTimeMillis() - depositVariationsAt > 600_000) {
+            Map<Long, String> found = new HashMap<>();
+            com.fasterxml.jackson.databind.JsonNode resp = throttled(() -> http.post()
+                    .uri("/v2/catalog/search-catalog-items")
+                    .body(Map.of("text_filter", "Deposit", "product_types", List.of("REGULAR", "APPOINTMENTS_SERVICE"), "limit", 50))
+                    .retrieve()
+                    .body(com.fasterxml.jackson.databind.JsonNode.class));
+            if (resp != null) {
+                for (com.fasterxml.jackson.databind.JsonNode item : resp.path("items")) {
+                    com.fasterxml.jackson.databind.JsonNode data = item.path("item_data");
+                    if (!"Deposit".equalsIgnoreCase(data.path("name").asText().trim()) || data.path("is_archived").asBoolean(false)) continue;
+                    if (!item.path("present_at_all_locations").asBoolean(false)) {
+                        boolean here = false;
+                        for (com.fasterxml.jackson.databind.JsonNode l : item.path("present_at_location_ids")) here |= locationId.equals(l.asText());
+                        if (!here) continue;
+                    }
+                    for (com.fasterxml.jackson.databind.JsonNode v : data.path("variations")) {
+                        com.fasterxml.jackson.databind.JsonNode vd = v.path("item_variation_data");
+                        if (!"FIXED_PRICING".equals(vd.path("pricing_type").asText())) continue;
+                        found.putIfAbsent(vd.path("price_money").path("amount").asLong(-1), v.path("id").asText());
+                    }
                 }
             }
+            depositVariations = found;
+            depositVariationsAt = System.currentTimeMillis();
         }
-        return java.util.Optional.empty();
+        return java.util.Optional.ofNullable(depositVariations.get(cents));
     }
 
-    private volatile String depositVariationId;
+    private volatile Map<Long, String> depositVariations;
+    private volatile long depositVariationsAt;
 
-    /** An order with the one deposit line at the given price, for the invoice to bill. */
+    /** An order with the one deposit line: the catalog Deposit item of that price when there is one, otherwise a line
+     * named "Deposit" at the given price. */
     public String createDepositOrder(String customerId, String variationId, long cents, String idempotencyKey) {
         Map<String, Object> line = new LinkedHashMap<>();
-        line.put("catalog_object_id", variationId);
+        if (variationId != null) {
+            line.put("catalog_object_id", variationId);
+        } else {
+            line.put("name", "Deposit");
+            line.put("base_price_money", Map.of("amount", cents, "currency", "USD"));
+        }
         line.put("quantity", "1");
-        line.put("base_price_money", Map.of("amount", cents, "currency", "USD"));
         Map<String, Object> order = new LinkedHashMap<>();
         order.put("location_id", locationId);
         order.put("customer_id", customerId);

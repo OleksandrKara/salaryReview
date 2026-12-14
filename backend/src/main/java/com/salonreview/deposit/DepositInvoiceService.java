@@ -85,7 +85,6 @@ public class DepositInvoiceService {
         String name = leadName;
         try {
             square = squares.forBusiness(businessId);
-            if (square.depositVariationId().isEmpty()) blocked = "NO_DEPOSIT_ITEM";
         } catch (RuntimeException e) {
             blocked = "NO_SQUARE";
         }
@@ -177,7 +176,8 @@ public class DepositInvoiceService {
             throw bad(HttpStatus.CONFLICT, "A deposit invoice is already waiting for payment. Confirm to send one more");
         }
 
-        String variation = square.depositVariationId().orElseThrow(() -> bad(HttpStatus.CONFLICT, "There is no \"Deposit\" item in Square"));
+        // The Deposit item of exactly this price when the catalog has one ($50, $100, $200 ...), otherwise a "Deposit" line at the price.
+        String variation = square.depositVariationFor(req.amountCents()).orElse(null);
         var customer = square.customerById(squareCustomerId);
         String email = customer.map(SquareClient.Customer::emailAddress).filter(e -> e != null && !e.isBlank()).orElse(null);
         if (email == null) {

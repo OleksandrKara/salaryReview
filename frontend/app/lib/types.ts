@@ -3177,7 +3177,7 @@ export interface DepositInvoice {
   remindedThreeDaysAt: string | null; remindedOneDayAt: string | null;
 }
 export interface DepositPanel {
-  blocked: 'NO_SQUARE' | 'NO_DEPOSIT_ITEM' | null; name: string | null; email: string | null; hasSquareCustomer: boolean;
+  blocked: 'NO_SQUARE' | null; name: string | null; email: string | null; hasSquareCustomer: boolean;
   defaultCents: number; chips: number[];
   appointment: { startAt: string; threeDayReminder: boolean; threeDayDate: string | null; oneDayDate: string } | null;
   invoices: DepositInvoice[];

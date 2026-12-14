@@ -77,7 +77,8 @@ class DepositInvoiceServiceTest {
         square = mock(SquareClient.class);
         squares = mock(SquareClientProvider.class);
         when(squares.forBusiness(b)).thenReturn(square);
-        when(square.depositVariationId()).thenReturn(Optional.of("VAR"));
+        when(square.depositVariationFor(10000)).thenReturn(Optional.of("VAR"));
+        when(square.depositVariationFor(7500)).thenReturn(Optional.empty());
         SquareClient.Customer withEmail = customer("t@example.com");
         when(square.customerById("CUST")).thenReturn(Optional.of(withEmail));
         when(square.depositInvoicesForCustomer("CUST")).thenReturn(List.of());
@@ -202,9 +203,10 @@ class DepositInvoiceServiceTest {
     }
 
     @Test
-    @DisplayName("no Deposit item in Square: the panel says so instead of failing")
-    void noDepositItem() {
-        when(square.depositVariationId()).thenReturn(Optional.empty());
-        assertThat(service.panel(b, lead, "T", "t@example.com", "CUST").blocked()).isEqualTo("NO_DEPOSIT_ITEM");
+    @DisplayName("an amount with no Deposit item of that price is billed as a Deposit line at that price")
+    void customAmountUsesAPlainLine() throws Exception {
+        when(square.createDepositOrder(eq("CUST"), eq(null), anyLong(), anyString())).thenReturn("ORD");
+        service.send(b, lead, "CUST", "t@example.com", send(7500, "req-0013-abcd"), "k");
+        verify(square).createDepositOrder("CUST", null, 7500, "req-0013-abcd-order");
     }
 }
