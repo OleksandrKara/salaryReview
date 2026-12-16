@@ -1272,6 +1272,32 @@ public class SquareClient {
         return names;
     }
 
+    // ---- one promo discount per order (the pricing rule gives its amount once per line item) ----
+
+    /** The full order as Square returns it (version, discounts with scope and catalog id, lines), for the promo applier. */
+    public java.util.Optional<com.fasterxml.jackson.databind.JsonNode> orderRaw(String orderId) {
+        com.fasterxml.jackson.databind.JsonNode resp = throttled(() -> http.get()
+                .uri("/v2/orders/{id}", orderId)
+                .retrieve()
+                .body(com.fasterxml.jackson.databind.JsonNode.class));
+        return resp == null || resp.path("order").isMissingNode() ? java.util.Optional.empty() : java.util.Optional.of(resp.path("order"));
+    }
+
+    /** Adds the catalog discount to the whole order once (scope ORDER): Square takes the fixed amount off the order total
+     * and spreads it over the lines, whatever lines are added later. Fails with Square's version conflict when the order
+     * changed meanwhile; the caller re-reads and retries. */
+    public void addOrderDiscount(String orderId, int version, String catalogDiscountId, String idempotencyKey) {
+        Map<String, Object> order = new LinkedHashMap<>();
+        order.put("location_id", locationId);
+        order.put("version", version);
+        order.put("discounts", List.of(Map.of("catalog_object_id", catalogDiscountId, "scope", "ORDER")));
+        throttled(() -> http.put()
+                .uri("/v2/orders/{id}", orderId)
+                .body(Map.of("idempotency_key", idempotencyKey, "order", order))
+                .retrieve()
+                .toBodilessEntity());
+    }
+
     /** What this token may do, from Square's token status (OAuth tokens only); empty when Square does not say. */
     public List<String> tokenScopes() {
         com.fasterxml.jackson.databind.JsonNode resp = throttled(() -> http.post()

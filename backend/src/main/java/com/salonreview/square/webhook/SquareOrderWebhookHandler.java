@@ -24,10 +24,13 @@ public class SquareOrderWebhookHandler {
 
     private final SquareClientProvider squareClientProvider;
     private final SquareBookingMirrorIngestService ingest;
+    private final com.salonreview.sms.PromoOrderDiscountService promoDiscount;
 
-    public SquareOrderWebhookHandler(SquareClientProvider squareClientProvider, SquareBookingMirrorIngestService ingest) {
+    public SquareOrderWebhookHandler(SquareClientProvider squareClientProvider, SquareBookingMirrorIngestService ingest,
+                                     com.salonreview.sms.PromoOrderDiscountService promoDiscount) {
         this.squareClientProvider = squareClientProvider;
         this.ingest = ingest;
+        this.promoDiscount = promoDiscount;
     }
 
     public void handleOrderUpdated(Long businessId, SquareWebhookEvent.OrderUpdated orderUpdated) {
@@ -44,6 +47,12 @@ public class SquareOrderWebhookHandler {
         } catch (RuntimeException ex) {
             log.warn("Failed to mirror order {} for business {} from webhook (reconciliation will "
                     + "catch it): {}", orderUpdated.orderId(), businessId, ex.toString());
+        }
+        // Separate from the mirror above: a promo problem must never affect it, and the other way round.
+        try {
+            promoDiscount.handle(businessId, orderUpdated.orderId());
+        } catch (RuntimeException ex) {
+            log.warn("Promo order discount skipped for order {} (business {}): {}", orderUpdated.orderId(), businessId, ex.toString());
         }
     }
 }
