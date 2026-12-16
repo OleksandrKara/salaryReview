@@ -49,7 +49,7 @@ public class PromoOrderDiscountService {
 
     @Autowired
     public PromoOrderDiscountService(JdbcTemplate jdbc, SquareClientProvider squares, BusinessPromoConfigRepository configs,
-                                     @Value("${app.promo-order-discount.mode:SHADOW}") Mode mode,
+                                     @Value("${app.promo-order-discount.mode:LIVE}") Mode mode,
                                      @Value("${app.promo-order-discount.business-ids:1}") List<Long> businessIds) {
         this(jdbc, squares, configs, Clock.systemUTC(), mode, Set.copyOf(businessIds));
     }
