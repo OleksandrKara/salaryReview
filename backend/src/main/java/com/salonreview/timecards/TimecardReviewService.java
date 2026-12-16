@@ -193,7 +193,8 @@ public class TimecardReviewService {
             String blocks = blocksJson == null && c.source().equals("SQUARE")
                     ? TimecardBlocks.json(new TimecardBlocks.Saved(c.blocks(), List.of())) : blocksJson;
             ObviousBreaks.Rests plan = cards.isEmpty() ? null : ObviousBreaks.plan(cards,
-                    paid, TimecardDayService.answeredSpans(answersJson), TimecardDayService.RULES);
+                    paid, TimecardDayService.answeredSpans(answersJson), TimecardDayService.RULES,
+                    ObviousBreaks.mealSeparate(date), waiverEff);
             jdbc.update("UPDATE timecard_review SET confirmed_breaks_json = ?, break_answers_json = ?, "
                             + "break_obvious_json = ?, blocks_json = COALESCE(?, blocks_json) WHERE id = ? AND business_id = ?",
                     confirmedJson, answersJson, obviousJson(plan, questions.size()), blocks, id, businessId);
