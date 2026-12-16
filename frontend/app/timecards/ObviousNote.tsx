@@ -13,6 +13,9 @@ export default function ObviousNote({ lang, day }: { lang: Language; day: DayVie
     <div className="rounded-md bg-zinc-100 px-2.5 py-2 text-xs text-zinc-700">
       <div className="font-medium">{t(lang, all ? 'tbByTimes' : 'tbPartlyByTimes')}</div>
       {o.mealPause && <div className="tabular-nums">{tf(lang, 'tbMealSeen', { from: hhmm(o.mealPause.start), to: hhmm(o.mealPause.end) })}</div>}
+      {o.mealPause && day.date >= '2026-12-16' && (Date.parse(o.mealPause.end) - Date.parse(o.mealPause.start)) / 60000 < 40 && (
+        <div className="text-zinc-500">{t(lang, 'tbMealOnly')}</div>
+      )}
       {o.restsCovered > 0 && (
         <div className="tabular-nums">
           {tf(lang, 'tbRestSeen', { n: String(o.restsCovered), total: String(o.restsRequired), pauses: o.restPauses.map((p) => `${hhmm(p.start)}-${hhmm(p.end)}`).join(', ') })}

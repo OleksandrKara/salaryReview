@@ -148,7 +148,7 @@ public class TimecardDayService {
             int covered = 0;
             if (review == null || review.usesBlocks()) {
                 rests = ObviousBreaks.plan(cards, analysis.paidMinutes(),
-                        answeredSpans(review == null ? null : review.answersJson()), RULES);
+                        answeredSpans(review == null ? null : review.answersJson()), RULES, ObviousBreaks.mealSeparate(date), mealWaiver);
                 // An approver's "rests were not provided" outranks anything read from the times.
                 if (!restNotProvided) covered = rests.restsCovered();
             }
@@ -257,7 +257,7 @@ public class TimecardDayService {
                 card.breaks().stream().filter(b -> !answered.contains(b.span())).toList())).toList();
         if (seen.isEmpty()) return List.of();
         DayAnalysis a = analyze(providerId, seen, date, rate, false, waiver);
-        ObviousBreaks.Rests rests = ObviousBreaks.plan(seen, a.paidMinutes(), java.util.Set.of(), RULES);
+        ObviousBreaks.Rests rests = ObviousBreaks.plan(seen, a.paidMinutes(), java.util.Set.of(), RULES, ObviousBreaks.mealSeparate(date), waiver);
         return ObviousBreaks.questions(seen, a, rests, waiver, RULES);
     }
 

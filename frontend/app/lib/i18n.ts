@@ -269,6 +269,7 @@ const STRINGS = {
   tbPartlyByTimes: { EN: 'Seen from block times', RU: 'Видно по времени блоков' },
   tbMealSeen: { EN: 'Meal: pause {from}-{to}', RU: 'Обед: пауза {from}-{to}' },
   tbRestPaid: { EN: 'Paid for the rests inside these pauses: +{min} min', RU: 'Оплата отдыха внутри этих пауз: +{min} мин' },
+  tbMealOnly: { EN: 'This pause is the meal only: a paid 10 minute rest needs its own pause or a longer one (40 minutes or more).', RU: 'Эта пауза засчитана только как обед: оплачиваемому отдыху в 10 минут нужна своя пауза или пауза подлиннее (от 40 минут).' },
   tbRestSeen: { EN: 'Rest {n} of {total}: pause {pauses}', RU: 'Отдых {n} из {total}: пауза {pauses}' },
   tbStretchMeal: { EN: 'From {from} to {to} there is no 30 minute pause in your times.', RU: 'С {from} до {to} по времени нет паузы в 30 минут.' },
   tbStretchRest: { EN: 'From {from} to {to} there is no 10 minute pause in your times.', RU: 'С {from} до {to} по времени нет паузы в 10 минут.' },

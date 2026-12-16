@@ -161,4 +161,62 @@ class ObviousBreaksTest {
     void secondStretch() {
         assertThat(now(false, "08:00-12:00", "13:00-17:00").questions()).containsExactly("REST 13:00-17:00");
     }
+
+    // ---- a meal pause is a meal only, from 16 Dec (earlier days keep the earlier reading) ----
+
+    private static ObviousBreaks.Rests plan(boolean separate, boolean waiver, String... spans) {
+        List<DayTimecard> cards = day(spans);
+        DayAnalysis a = POLICY.analyzeDay(new DayInput(D, cards, waiver, false, 0, null), 1850);
+        return ObviousBreaks.plan(cards, a.paidMinutes(), Set.of(), RULES, separate, waiver);
+    }
+
+    @Test
+    @DisplayName("the effective date: 15 Dec keeps the earlier reading, 16 Dec on a meal pause is a meal only")
+    void effectiveDate() {
+        assertThat(ObviousBreaks.mealSeparate(LocalDate.of(2026, 12, 15))).isFalse();
+        assertThat(ObviousBreaks.mealSeparate(LocalDate.of(2026, 12, 16))).isTrue();
+        assertThat(ObviousBreaks.mealSeparate(null)).isFalse();
+    }
+
+    @Test
+    @DisplayName("two 30 minute pauses on a 9 h day: the meal pause is no rest any more, only the other one is; one rest is asked")
+    void thirtyMinuteMealIsNotARest() {
+        String[] day = {"09:00-13:00", "13:30-16:00", "16:30-19:00"};
+        ObviousBreaks.Rests before = plan(false, false, day);
+        assertThat(before.restsCovered()).isEqualTo(2); // the earlier reading, approved days stay as they were
+        ObviousBreaks.Rests after = plan(true, false, day);
+        assertThat(after.restsRequired()).isEqualTo(2);
+        assertThat(after.restsCovered()).isEqualTo(1);
+        assertThat(after.asked()).hasSize(1);
+        assertThat(after.restPauses()).hasSize(1);
+        assertThat(after.restPauses().get(0).start()).isEqualTo(at("16:00"));
+        assertThat(after.mealPause().start()).isEqualTo(at("13:00"));
+    }
+
+    @Test
+    @DisplayName("a 40 minute meal pause holds both the 30 minute meal and a paid rest; a 55 minute one too")
+    void fortyMinutesHoldsBoth() {
+        ObviousBreaks.Rests forty = plan(true, false, "09:00-12:30", "13:10-17:30"); // 40 min pause, 8 h paid
+        assertThat(forty.restsCovered()).isEqualTo(1);
+        assertThat(forty.restPauses()).hasSize(1);
+        ObviousBreaks.Rests thirtyNine = plan(true, false, "09:00-12:30", "13:09-17:30");
+        assertThat(thirtyNine.restsCovered()).isZero();
+        ObviousBreaks.Rests long2 = plan(true, false, "09:45-12:05", "13:30-15:40", "17:00-21:05"); // 85 and 80 minute pauses
+        assertThat(long2.restsCovered()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("a day whose meal is waived: the 30 minute pause is not a required meal, so it still counts as the rest")
+    void waivedDayKeepsThePauseAsARest() {
+        ObviousBreaks.Rests rests = plan(true, true, "09:15-12:30", "13:00-15:20"); // 5 h 35 paid, waiver
+        assertThat(rests.restsCovered()).isEqualTo(1);
+        assertThat(rests.restPauses()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("a rest-only pause of 10 minutes still counts as before")
+    void shortPauseIsARest() {
+        ObviousBreaks.Rests rests = plan(true, true, "14:45-17:50", "18:00-19:45");
+        assertThat(rests.restsCovered()).isEqualTo(1);
+    }
 }

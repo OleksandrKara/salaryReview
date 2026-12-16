@@ -37,6 +37,24 @@ final class ObviousBreaks {
      *                 left out here (otherwise answering a question would change which questions exist)
      */
     static Rests plan(List<DayTimecard> cards, long paidMinutes, Set<TimeSpan> answered, CaWageRules rules) {
+        return plan(cards, paidMinutes, answered, rules, false, false);
+    }
+
+    /** From this work date a meal pause is a meal only: the paid rest needs its own pause (see {@code mealSeparate}). */
+    static final java.time.LocalDate MEAL_SEPARATE_FROM = java.time.LocalDate.of(2026, 12, 16);
+
+    static boolean mealSeparate(java.time.LocalDate date) {
+        return date != null && !date.isBefore(MEAL_SEPARATE_FROM);
+    }
+
+    /**
+     * @param mealSeparate the pause that serves as the required meal is 30 unbroken unpaid minutes and cannot also be a
+     *                     paid rest: it covers a rest only when it is long enough for both, meal plus rest (40 minutes).
+     *                     Days before {@link #MEAL_SEPARATE_FROM} keep the earlier reading, so approved days do not move.
+     * @param waiver       the day's meal is waived, so no pause has to be a meal and the rule above does not apply
+     */
+    static Rests plan(List<DayTimecard> cards, long paidMinutes, Set<TimeSpan> answered, CaWageRules rules,
+                      boolean mealSeparate, boolean waiver) {
         List<TimeSpan> unpaid = new ArrayList<>();
         List<TimeSpan> recordedRests = new ArrayList<>();
         List<DayTimecard> sorted = cards.stream().sorted(Comparator.comparing(c -> c.span().start())).toList();
@@ -52,6 +70,11 @@ final class ObviousBreaks {
         }
         unpaid.sort(Comparator.comparing(TimeSpan::start));
         List<TimeSpan> pauses = unpaid.stream().filter(u -> u.minutes() >= rules.restMinutes()).toList();
+        TimeSpan meal = mealPause(sorted, unpaid, paidMinutes, rules);
+        boolean mealOnly = mealSeparate && meal != null && TimecardDayService.mealsRequired(paidMinutes, waiver) > 0
+                && meal.minutes() < rules.mealMinutes() + rules.restMinutes();
+        // The pauses that can stand for a paid rest: all of them, except a meal pause too short to hold a rest as well.
+        List<TimeSpan> restCapable = mealOnly ? pauses.stream().filter(p -> !p.equals(meal)).toList() : pauses;
 
         List<TimeSpan> stretches = new ArrayList<>();
         if (!sorted.isEmpty()) {
@@ -74,7 +97,7 @@ final class ObviousBreaks {
             needs[i] = (int) Math.max(0, rules.restsRequired(worked) - recorded);
         }
         // Each pause covers one rest of a stretch next to it: the one before it first, otherwise the one after.
-        for (TimeSpan p : pauses) {
+        for (TimeSpan p : restCapable) {
             for (int i = 0; i < n; i++) {
                 if (needs[i] > 0 && (stretches.get(i).end().equals(p.start()) || stretches.get(i).start().equals(p.end()))) {
                     needs[i]--;
@@ -87,7 +110,7 @@ final class ObviousBreaks {
             for (int k = 0; k < needs[i]; k++) asked.add(stretches.get(i));
         }
         int open = Math.max(0, required - recordedRests.size());
-        int unexplained = Math.max(0, open - pauses.size());
+        int unexplained = Math.max(0, open - restCapable.size());
         List<TimeSpan> longestFirst = stretches.stream()
                 .sorted(Comparator.comparingLong(TimeSpan::minutes).reversed()).toList();
         for (int i = 0; asked.size() < unexplained && !longestFirst.isEmpty(); i++) {
@@ -99,8 +122,8 @@ final class ObviousBreaks {
         }
         asked.sort(Comparator.comparing(TimeSpan::start));
 
-        return new Rests(required, open - asked.size(), mealPause(sorted, unpaid, paidMinutes, rules),
-                pauses.stream().limit(open - asked.size()).toList(), asked);
+        return new Rests(required, open - asked.size(), meal,
+                restCapable.stream().limit(open - asked.size()).toList(), asked);
     }
 
     /** The first pause of meal length that starts before the end of the 5th hour of work, the policy's own test. */
