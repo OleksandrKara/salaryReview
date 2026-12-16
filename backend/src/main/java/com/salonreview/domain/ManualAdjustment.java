@@ -46,4 +46,20 @@ public class ManualAdjustment {
 
     @Column(name = "created_by")
     private String createdBy;
+
+    /** SERVICE (a credit or deduction folded in like a card service) or FLAT (moves the payout by {@link #flatAmount}, nothing else). */
+    @Column(nullable = false)
+    @Builder.Default
+    private String kind = KIND_SERVICE;
+
+    @Column(name = "flat_amount", nullable = false)
+    @Builder.Default
+    private BigDecimal flatAmount = BigDecimal.ZERO;
+
+    public static final String KIND_SERVICE = "SERVICE";
+    public static final String KIND_FLAT = "FLAT";
+
+    public boolean isFlat() {
+        return KIND_FLAT.equals(kind);
+    }
 }
