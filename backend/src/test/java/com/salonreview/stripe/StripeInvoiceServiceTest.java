@@ -187,6 +187,24 @@ class StripeInvoiceServiceTest {
     }
 
     @Test
+    @DisplayName("a live invoice can be voided while Live invoices is on; it then drops out of the unpaid reminders")
+    void liveInvoiceCanBeVoided() {
+        connections.save(b, new StripeConnectionService.Update(StripeConnectionService.Mode.LIVE, null, LIVE_KEY));
+        connections.setLiveInvoices(b, true);
+        var made = service.create(b, lead, deposit("request-live-void", false), "alex");
+        assertThat(made.livemode()).isTrue();
+        assertThat(made.status()).isEqualTo("OPEN");
+
+        assertThat(service.voidInvoice(b, lead, made.id(), "alex").status()).isEqualTo("VOID");
+        assertThat(stripe.invoices.get("in_1").status).isEqualTo("void");
+        assertThat(timeline().get(timeline().size() - 1)).startsWith("Stripe: invoice voided");
+        // the reminder only looks at open invoices
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM stripe_invoice WHERE business_id = ? AND status = 'OPEN'", Integer.class, b)).isZero();
+        // voiding again is harmless
+        assertThat(service.voidInvoice(b, lead, made.id(), "alex").status()).isEqualTo("VOID");
+    }
+
+    @Test
     @DisplayName("the switch needs a saved live key")
     void switchNeedsLiveKey() {
         assertThatThrownBy(() -> connections.setLiveInvoices(b, true)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
