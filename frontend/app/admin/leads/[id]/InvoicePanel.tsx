@@ -257,14 +257,16 @@ export default function InvoicePanel({ leadId, defaultName, isOwner, onChanged }
                     <>
                       <button type="button" className={secondary} disabled={busy} onClick={() => void act(i, 'refresh')}>Check status</button>
                       {!i.livemode && <button type="button" className={secondary} disabled={busy} onClick={() => void act(i, 'send')}>{i.sentAt ? 'Email again' : 'Send'}</button>}
-                      {!i.livemode && voiding !== i.id && <button type="button" className={`${secondary} text-red-700 sm:ml-auto`} disabled={busy} onClick={() => setVoiding(i.id)}>Void</button>}
+                      {voiding !== i.id && <button type="button" className={`${secondary} text-red-700 sm:ml-auto`} disabled={busy} onClick={() => setVoiding(i.id)}>{i.livemode ? 'Cancel invoice' : 'Void'}</button>}
                     </>
                   )}
                 </div>
                 {voiding === i.id && (
                   <div className="flex flex-col gap-2 rounded-lg bg-red-50 p-3 text-sm text-red-900 sm:flex-row sm:items-center">
-                    <span className="sm:mr-auto">Void this invoice? The student can no longer pay it.</span>
-                    <button type="button" className={`${primary} bg-red-700`} disabled={busy} onClick={() => void act(i, 'void')}>Void invoice</button>
+                    <span className="sm:mr-auto">
+                      {i.livemode ? 'This is a real invoice. Cancel it? ' : 'Void this invoice? '}The student can no longer pay it, and the unpaid reminders in Telegram stop. This cannot be undone.
+                    </span>
+                    <button type="button" className={`${primary} bg-red-700`} disabled={busy} onClick={() => void act(i, 'void')}>{i.livemode ? 'Cancel invoice' : 'Void invoice'}</button>
                     <button type="button" className={`${secondary} bg-white`} onClick={() => setVoiding(null)}>Keep</button>
                   </div>
                 )}
