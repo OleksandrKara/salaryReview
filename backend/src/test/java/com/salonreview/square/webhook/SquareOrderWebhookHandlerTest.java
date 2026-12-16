@@ -29,7 +29,7 @@ class SquareOrderWebhookHandlerTest {
         SquareClientProvider provider = mock(SquareClientProvider.class);
         when(provider.forBusiness(1L)).thenReturn(square);
         ingest = mock(SquareBookingMirrorIngestService.class);
-        handler = new SquareOrderWebhookHandler(provider, ingest);
+        handler = new SquareOrderWebhookHandler(provider, ingest, mock(com.salonreview.sms.PromoOrderDiscountService.class));
     }
 
     private static SquareClient.Order fullOrder(String id) {
