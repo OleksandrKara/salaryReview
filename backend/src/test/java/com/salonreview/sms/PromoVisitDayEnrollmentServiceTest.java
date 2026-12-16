@@ -29,7 +29,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
 /** A client with a promo booking joins the discount group on the day of the visit, not on the day of booking. Real test database, fake Square. */
-@SpringBootTest
+@SpringBootTest(properties = "app.promo-auto-discount.enabled=true")
 @Transactional
 class PromoVisitDayEnrollmentServiceTest {
 
@@ -69,6 +69,15 @@ class PromoVisitDayEnrollmentServiceTest {
 
     private static LocalDateTime on(int day, int hour) {
         return LocalDateTime.of(2026, 12, day, hour, 0);
+    }
+
+    @Test
+    @DisplayName("switched off (the automatic rule gives the amount per line item): nobody is enrolled")
+    void switchedOff() {
+        booking("B1", "C1", on(14, 15), "ACCEPTED", REBOOK_NOTE);
+        PromoVisitDayEnrollmentService off = new PromoVisitDayEnrollmentService(jdbc, memberships, promoConfig, squares, new PromoAutoDiscountSwitch(false));
+        assertThat(off.enrollToday(businessId, noon)).isZero();
+        verify(square, never()).addCustomerToGroup(any(), any());
     }
 
     @Test
