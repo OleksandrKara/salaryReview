@@ -1476,6 +1476,9 @@ export interface ManualAdjustment {
   discount: number;
   tip: number;
   serviceName: string | null;
+  /** SERVICE (credit or deduction folded in like a card service) or FLAT (moves the payout by exactly flatAmount). */
+  kind: 'SERVICE' | 'FLAT';
+  flatAmount: number;
 }
 
 export interface ManualAdjustmentCreateRequest {
@@ -1485,6 +1488,8 @@ export interface ManualAdjustmentCreateRequest {
   discount: number;
   tip: number;
   serviceName?: string | null;
+  kind?: 'SERVICE' | 'FLAT';
+  flatAmount?: number;
 }
 
 export interface PrepaidCreateRequest {

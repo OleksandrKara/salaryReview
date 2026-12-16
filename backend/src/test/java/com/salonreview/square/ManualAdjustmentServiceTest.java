@@ -12,6 +12,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -91,5 +92,41 @@ class ManualAdjustmentServiceTest {
         service.delete(9L);
 
         verify(adjustments).delete(adj);
+    }
+
+    private ManualAdjustmentService.CreateRequest flatRequest(Long provider, String amount, String reason) {
+        return new ManualAdjustmentService.CreateRequest(provider, LocalDate.of(2026, 12, 3), null, null, null, reason,
+                ManualAdjustment.KIND_FLAT, amount == null ? null : new BigDecimal(amount));
+    }
+
+    @Test
+    @DisplayName("flat adjustment: saved with zero gross, the signed amount and a reason; the provider must be of this business")
+    void flatIsSavedWithoutGross() {
+        when(providers.existsByIdAndBusinessId(9L, BUSINESS_ID)).thenReturn(true);
+        when(adjustments.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        var view = service.create(flatRequest(9L, "-62.15", " Service was done to Anastasia "), "owner");
+        org.mockito.ArgumentCaptor<ManualAdjustment> saved = org.mockito.ArgumentCaptor.forClass(ManualAdjustment.class);
+        verify(adjustments).save(saved.capture());
+        assertThat(saved.getValue().getKind()).isEqualTo("FLAT");
+        assertThat(saved.getValue().getGross()).isEqualByComparingTo("0");
+        assertThat(saved.getValue().getFlatAmount()).isEqualByComparingTo("-62.15");
+        assertThat(saved.getValue().getServiceName()).isEqualTo("Service was done to Anastasia");
+        assertThat(view.kind()).isEqualTo("FLAT");
+        assertThat(view.flatAmount()).isEqualByComparingTo("-62.15");
+
+        when(providers.existsByIdAndBusinessId(5L, BUSINESS_ID)).thenReturn(false);
+        assertThatThrownBy(() -> service.create(flatRequest(5L, "10", "x"), "owner")).hasMessageContaining("no such provider");
+    }
+
+    @Test
+    @DisplayName("flat adjustment: needs a reason, a nonzero amount and not more than $5,000")
+    void flatValidation() {
+        when(providers.existsByIdAndBusinessId(9L, BUSINESS_ID)).thenReturn(true);
+        assertThatThrownBy(() -> service.create(flatRequest(9L, "-10", " "), "owner")).hasMessageContaining("reason is required");
+        assertThatThrownBy(() -> service.create(flatRequest(9L, "0", "x"), "owner")).hasMessageContaining("nonzero amount");
+        assertThatThrownBy(() -> service.create(flatRequest(9L, null, "x"), "owner")).hasMessageContaining("nonzero amount");
+        assertThatThrownBy(() -> service.create(flatRequest(9L, "5000.01", "x"), "owner")).hasMessageContaining("more than $5,000");
+        assertThatThrownBy(() -> service.create(flatRequest(null, "10", "x"), "owner")).hasMessageContaining("provider, date");
+        verify(adjustments, never()).save(any());
     }
 }

@@ -191,7 +191,7 @@ public class SettlementPreviewService {
         if (all.isEmpty()) return Map.of();
         Map<Long, List<AttributedService>> byProvider = new LinkedHashMap<>();
         for (com.salonreview.domain.ManualAdjustment c : all) {
-            if (!inMonth(c.getServiceDate(), year, month)) continue;
+            if (!inMonth(c.getServiceDate(), year, month) || c.isFlat()) continue;
             boolean counts = c.getGross().abs().compareTo(cutoff) >= 0;
             int countedUnits = counts ? c.getGross().signum() : 0;
             BigDecimal net = c.getGross().subtract(c.getDiscount());
@@ -203,6 +203,32 @@ public class SettlementPreviewService {
                             countedUnits > 0, countedUnits, c.getGross().signum(), false, "ADJUSTMENT", null, null, null, null));
         }
         return byProvider;
+    }
+
+    /**
+     * Flat adjustments (a payout correction moved exactly by its amount): not commissioned, not counted as a service
+     * and not revenue, so they travel the same way as no-show fees, into the half's <em>adjustments</em>. The line's
+     * {@code gross} carries the signed amount and its service text the reason.
+     */
+    private Map<Long, List<AttributedService>> flatAdjustmentLinesByProvider(int year, int month) {
+        Map<Long, List<AttributedService>> byProvider = new LinkedHashMap<>();
+        for (com.salonreview.domain.ManualAdjustment c : manualAdjustments.findAllByBusinessIdOrderByServiceDateDesc(currentBusinessContext.id())) {
+            if (!c.isFlat() || !inMonth(c.getServiceDate(), year, month)) continue;
+            String half = c.getServiceDate().getDayOfMonth() <= 15 ? "FIRST" : "SECOND";
+            String reason = c.getServiceName() == null || c.getServiceName().isBlank() ? "Adjustment" : c.getServiceName();
+            byProvider.computeIfAbsent(c.getProviderId(), k -> new ArrayList<>())
+                    .add(new AttributedService("", providerName(c.getProviderId()), c.getServiceDate().toString(), half, reason,
+                            c.getFlatAmount(), BigDecimal.ZERO, c.getFlatAmount(), BigDecimal.ZERO,
+                            false, 0, 0, false, "FLAT", null, null, null, null));
+        }
+        return byProvider;
+    }
+
+    private static List<AttributedService> concat(List<AttributedService> a, List<AttributedService> b) {
+        if (b == null || b.isEmpty()) return a == null ? List.of() : a;
+        List<AttributedService> out = new ArrayList<>(a == null ? List.of() : a);
+        out.addAll(b);
+        return out;
     }
 
     private static boolean inMonth(LocalDate d, int year, int month) {
@@ -356,6 +382,9 @@ public class SettlementPreviewService {
         Map<Long, List<AttributedService>> noShowRaw = noShowFees.noShowFeeLinesByProvider(year, month);
         Map<Long, List<AttributedService>> noShow = noShowRaw == null ? Map.of() : noShowRaw;
         applyNoShowAdjustments(byPerson, noShow);
+        // Flat adjustments: the payout moves by exactly the amount, nothing else changes.
+        Map<Long, List<AttributedService>> flat = flatAdjustmentLinesByProvider(year, month);
+        applyNoShowAdjustments(byPerson, flat);
         long tExtraLines = System.nanoTime();
 
         // Per-provider per-half UNcleared suspicious-booking counts — surfaced as the badge on /reports
@@ -372,7 +401,7 @@ public class SettlementPreviewService {
                         procedures.getOrDefault(m.providerId, new int[2]),
                         discounts.getOrDefault(m.providerId, ZERO_HALVES),
                         redo.getOrDefault(m.providerId, List.of()),
-                        noShow.getOrDefault(m.providerId, List.of()),
+                        concat(noShow.getOrDefault(m.providerId, List.of()), flat.get(m.providerId)),
                         suspiciousCounts.getOrDefault(m.providerId, new int[]{0, 0}),
                         suspiciousNoNotesCounts.getOrDefault(m.providerId, new int[]{0, 0}),
                         cancellationCounts.getOrDefault(m.providerId, new int[]{0, 0})))
@@ -471,6 +500,7 @@ public class SettlementPreviewService {
         Map<Long, List<AttributedService>> prepaid = prepaidLinesByProvider(year, month);
         Map<Long, List<AttributedService>> redo = redoLinesByProvider(year, month, sc.getServicePriceCutoff());
         Map<Long, List<AttributedService>> manual = manualAdjustmentLinesByProvider(year, month, sc.getServicePriceCutoff());
+        Map<Long, List<AttributedService>> flat = flatAdjustmentLinesByProvider(year, month);
         NoShowFeeService.NoShowMonth nsm = noShowFees.compute(year, month);
         Map<Long, List<AttributedService>> noShow = (nsm == null || nsm.linesByProvider() == null)
                 ? Map.of() : nsm.linesByProvider();
@@ -485,6 +515,7 @@ public class SettlementPreviewService {
             if (redo.get(providerId) != null) extra.addAll(redo.get(providerId));
             if (manual.get(providerId) != null) extra.addAll(manual.get(providerId));
             if (noShow.get(providerId) != null) extra.addAll(noShow.get(providerId));
+            if (flat.get(providerId) != null) extra.addAll(flat.get(providerId));
             if (extra.isEmpty()) {
                 return new ProviderDetail(year, month, providerId, null, null, List.of(), agg.unmatched(),
                         agg.orphanPayments(), null, null,
@@ -510,6 +541,10 @@ public class SettlementPreviewService {
         applyPrepaidToMerged(m, manual.get(providerId)); // owner-entered manual credits
         // No-show fees pay in full via adjustments (not commissioned like the lines above).
         for (AttributedService l : noShow.getOrDefault(providerId, List.of())) {
+            if ("FIRST".equals(l.half())) m.first = addAdjustment(m.first, l.gross());
+            else m.second = addAdjustment(m.second, l.gross());
+        }
+        for (AttributedService l : flat.getOrDefault(providerId, List.of())) {
             if ("FIRST".equals(l.half())) m.first = addAdjustment(m.first, l.gross());
             else m.second = addAdjustment(m.second, l.gross());
         }
@@ -544,7 +579,7 @@ public class SettlementPreviewService {
         int[] cancellations      = cancelledAppointments.summaryFor(agg).getOrDefault(providerId, new int[]{0, 0});
         ProviderPayout payout = toPayout(m, config, granted, fb, sc, year, month,
                 new int[]{firstCount, secondCount}, new BigDecimal[]{firstDisc, secondDisc},
-                redo.getOrDefault(providerId, List.of()), noShow.getOrDefault(providerId, List.of()),
+                redo.getOrDefault(providerId, List.of()), concat(noShow.getOrDefault(providerId, List.of()), flat.get(providerId)),
                 suspiciousAll, suspiciousNoNotes, cancellations);
         return new ProviderDetail(year, month, providerId, m.name, payout, lines, agg.unmatched(),
                 agg.orphanPayments(), payout.firstHalfMessage(), payout.secondHalfMessage(),
@@ -574,6 +609,11 @@ public class SettlementPreviewService {
             for (AttributedService l : noShowLines) {
                 if (!half.name().equals(l.half())) continue;
                 noShowSum = noShowSum.add(l.gross());
+                if ("FLAT".equals(l.channel())) {
+                    noShow.append("Adjustment (").append(l.service()).append("): ").append(l.gross().signum() < 0 ? "\u2212" : "+")
+                            .append("$").append(money(l.gross().abs())).append("\n");
+                    continue;
+                }
                 noShow.append("No-show fee").append(l.customer() == null ? "" : " (" + l.customer() + ")")
                         .append(": +$").append(money(l.gross())).append("\n");
             }

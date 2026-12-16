@@ -42,10 +42,18 @@ public class ManualAdjustmentService {
     }
 
     public record CreateRequest(Long providerId, LocalDate serviceDate, BigDecimal gross, BigDecimal discount,
-                                BigDecimal tip, String serviceName) {}
+                                BigDecimal tip, String serviceName, String kind, BigDecimal flatAmount) {
+        public CreateRequest(Long providerId, LocalDate serviceDate, BigDecimal gross, BigDecimal discount, BigDecimal tip, String serviceName) {
+            this(providerId, serviceDate, gross, discount, tip, serviceName, null, null);
+        }
+    }
 
     public record ManualAdjustmentView(Long id, Long providerId, String providerName, String serviceDate,
-                                       BigDecimal gross, BigDecimal discount, BigDecimal tip, String serviceName) {}
+                                       BigDecimal gross, BigDecimal discount, BigDecimal tip, String serviceName,
+                                       String kind, BigDecimal flatAmount) {}
+
+    /** A flat adjustment is a payout correction, not money from a client: keep it within a sane bound. */
+    static final BigDecimal MAX_FLAT = BigDecimal.valueOf(5000);
 
     public List<ManualAdjustmentView> list() {
         Long businessId = currentBusinessContext.id();
@@ -54,12 +62,13 @@ public class ManualAdjustmentService {
         return adjustments.findAllByBusinessIdOrderByServiceDateDesc(businessId).stream()
                 .map(c -> new ManualAdjustmentView(c.getId(), c.getProviderId(),
                         names.getOrDefault(c.getProviderId(), "#" + c.getProviderId()), c.getServiceDate().toString(),
-                        c.getGross(), c.getDiscount(), c.getTip(), c.getServiceName()))
+                        c.getGross(), c.getDiscount(), c.getTip(), c.getServiceName(), c.getKind(), c.getFlatAmount()))
                 .toList();
     }
 
     @Transactional
     public ManualAdjustmentView create(CreateRequest req, String by) {
+        if (ManualAdjustment.KIND_FLAT.equals(req.kind())) return createFlat(req, by);
         if (req.providerId() == null || req.serviceDate() == null || req.gross() == null || req.gross().signum() == 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "provider, date and a nonzero gross are required");
         }
@@ -100,7 +109,36 @@ public class ManualAdjustmentService {
         settlementPreview.invalidateCache();
         String name = providers.findById(saved.getProviderId()).map(Provider::getDisplayName).orElse("#" + saved.getProviderId());
         return new ManualAdjustmentView(saved.getId(), saved.getProviderId(), name, saved.getServiceDate().toString(),
-                saved.getGross(), saved.getDiscount(), saved.getTip(), saved.getServiceName());
+                saved.getGross(), saved.getDiscount(), saved.getTip(), saved.getServiceName(), saved.getKind(), saved.getFlatAmount());
+    }
+
+    private ManualAdjustmentView createFlat(CreateRequest req, String by) {
+        BigDecimal amount = req.flatAmount();
+        if (req.providerId() == null || req.serviceDate() == null || amount == null || amount.signum() == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "provider, date and a nonzero amount are required");
+        }
+        if (amount.abs().compareTo(MAX_FLAT) > 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "a flat adjustment can't be more than $5,000");
+        }
+        if (req.serviceName() == null || req.serviceName().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "a reason is required for a flat adjustment");
+        }
+        if (!providers.existsByIdAndBusinessId(req.providerId(), currentBusinessContext.id())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "no such provider");
+        }
+        ManualAdjustment saved = adjustments.save(ManualAdjustment.builder()
+                .providerId(req.providerId())
+                .serviceDate(req.serviceDate())
+                .gross(BigDecimal.ZERO).discount(BigDecimal.ZERO).tip(BigDecimal.ZERO)
+                .kind(ManualAdjustment.KIND_FLAT)
+                .flatAmount(amount.setScale(2, java.math.RoundingMode.HALF_UP))
+                .serviceName(req.serviceName().trim())
+                .createdBy(by)
+                .build());
+        settlementPreview.invalidateCache();
+        String name = providers.findById(saved.getProviderId()).map(Provider::getDisplayName).orElse("#" + saved.getProviderId());
+        return new ManualAdjustmentView(saved.getId(), saved.getProviderId(), name, saved.getServiceDate().toString(),
+                saved.getGross(), saved.getDiscount(), saved.getTip(), saved.getServiceName(), saved.getKind(), saved.getFlatAmount());
     }
 
     /** @throws ResponseStatusException 404 if {@code id} isn't an adjustment of a provider
@@ -148,7 +186,7 @@ public class ManualAdjustmentService {
 
     private int countedUnitDelta(LocalDate from, LocalDate to, BigDecimal cutoff) {
         return adjustments.findAllByBusinessIdAndServiceDateBetween(currentBusinessContext.id(), from, to).stream()
-                .filter(a -> a.getGross().abs().compareTo(cutoff) >= 0)
+                .filter(a -> !a.isFlat() && a.getGross().abs().compareTo(cutoff) >= 0)
                 .mapToInt(a -> a.getGross().signum())
                 .sum();
     }
