@@ -42,9 +42,11 @@ public class PromoVisitDayEnrollmentService {
     private final SameDayRebookingGroupMembershipRepository memberships;
     private final PromoConfigService promoConfig;
     private final SquareClientProvider squares;
+    private final PromoAutoDiscountSwitch autoDiscount;
 
     public PromoVisitDayEnrollmentService(JdbcTemplate jdbc, SameDayRebookingGroupMembershipRepository memberships,
-                                          PromoConfigService promoConfig, SquareClientProvider squares) {
+                                          PromoConfigService promoConfig, SquareClientProvider squares, PromoAutoDiscountSwitch autoDiscount) {
+        this.autoDiscount = autoDiscount;
         this.jdbc = jdbc;
         this.memberships = memberships;
         this.promoConfig = promoConfig;
@@ -72,6 +74,7 @@ public class PromoVisitDayEnrollmentService {
 
     /** Enrolls every client who has a promo visit today and is not in the group yet. Returns how many were added. */
     public int enrollToday(Long businessId, Instant now) {
+        if (!autoDiscount.enabled()) return 0;
         ZoneId zone = SameDayRebookingTriggerService.SALON_ZONE;
         LocalDate today = now.atZone(zone).toLocalDate();
         Instant endOfDay = today.plusDays(1).atStartOfDay(zone).toInstant();

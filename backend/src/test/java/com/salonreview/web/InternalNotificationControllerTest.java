@@ -78,7 +78,7 @@ class InternalNotificationControllerTest {
         InternalNotificationController controller = new InternalNotificationController(
                 props, telegram, sms, promoSigner, promoConfigService, groupMembershipRepository,
                 squareClientProvider, businessesMock, vipService, academyLeads,
-                org.mockito.Mockito.mock(GeoIpService.class));
+                org.mockito.Mockito.mock(GeoIpService.class), new com.salonreview.sms.PromoAutoDiscountSwitch(true));
         mvc = MockMvcBuilders.standaloneSetup(controller).build();
     }
 
@@ -312,6 +312,31 @@ class InternalNotificationControllerTest {
     }
 
     @Test
+    @DisplayName("rebooking-promo/enroll: with the automatic discount switched off nobody is put in the Square group (manual order-level discount)")
+    void enrollWithAutoDiscountOffDoesNotTouchSquare() throws Exception {
+        when(props.getKey()).thenReturn("secret");
+        when(promoSigner.verify("REBOOK10", 9999999999L, "sig123")).thenReturn(true);
+        com.salonreview.square.SquareClientProvider offProvider = mock(com.salonreview.square.SquareClientProvider.class);
+        when(offProvider.forBusiness(1L)).thenReturn(square);
+        InternalNotificationController off = new InternalNotificationController(
+                props, telegram, sms, promoSigner, promoConfigService, groupMembershipRepository,
+                offProvider, businessesMock, vipService, academyLeads,
+                org.mockito.Mockito.mock(GeoIpService.class), new com.salonreview.sms.PromoAutoDiscountSwitch(false));
+        org.springframework.test.web.servlet.MockMvc offMvc = MockMvcBuilders.standaloneSetup(off).build();
+
+        offMvc.perform(post("/api/internal/rebooking-promo/enroll")
+                        .header("X-Internal-Api-Key", "secret")
+                        .contentType("application/json").content(ENROLL_BODY))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enrolled").value(true))
+                .andExpect(jsonPath("$.activation").value("manual"));
+
+        verify(square, org.mockito.Mockito.never()).addCustomerToGroup(any(), any());
+        org.mockito.Mockito.verifyNoInteractions(groupMembershipRepository);
+        verify(telegram).sendRebookingPromoAlert(any(), any(), any(), any(), any());
+    }
+
+    @Test
     @DisplayName("rebooking-promo/enroll: valid signature but already-expired exp → not enrolled")
     void enrollExpiredNotEnrolled() throws Exception {
         when(props.getKey()).thenReturn("secret");
@@ -391,7 +416,7 @@ class InternalNotificationControllerTest {
         InternalNotificationController controller = new InternalNotificationController(
                 props, telegram, sms, promoSigner, promoConfigService, groupMembershipRepository,
                 squareClientProvider, businesses, vipService, academyLeads,
-                org.mockito.Mockito.mock(GeoIpService.class));
+                org.mockito.Mockito.mock(GeoIpService.class), new com.salonreview.sms.PromoAutoDiscountSwitch(true));
         MockMvc pmuMvc = MockMvcBuilders.standaloneSetup(controller).build();
         when(promoSigner.verify("REBOOK10", 9999999999L, "sig123")).thenReturn(true);
         String pmuBody = "{\"squareCustomerId\":\"cust1\",\"expEpochSeconds\":9999999999,"
@@ -424,7 +449,7 @@ class InternalNotificationControllerTest {
         InternalNotificationController controller = new InternalNotificationController(
                 props, telegram, sms, promoSigner, promoConfigService, groupMembershipRepository,
                 squareClientProvider, businesses, vipService, academyLeads,
-                org.mockito.Mockito.mock(GeoIpService.class));
+                org.mockito.Mockito.mock(GeoIpService.class), new com.salonreview.sms.PromoAutoDiscountSwitch(true));
         MockMvc pmuMvc = MockMvcBuilders.standaloneSetup(controller).build();
         when(promoSigner.verify("REBOOK10", 9999999999L, "sig123")).thenReturn(true);
         String pmuBody = "{\"squareCustomerId\":\"cust1\",\"expEpochSeconds\":9999999999,"

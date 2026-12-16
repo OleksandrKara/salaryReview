@@ -48,6 +48,7 @@ public class InternalNotificationController {
     private final BusinessRepository businesses;
     private final com.salonreview.marketing.AcademyLeadService academyLeads;
     private final GeoIpService geoIp;
+    private final com.salonreview.sms.PromoAutoDiscountSwitch autoDiscount;
 
     public InternalNotificationController(InternalApiProperties internalApi, TelegramNotificationService telegram,
                                           TwilioSmsService sms, RebookingPromoSigner promoSigner,
@@ -56,7 +57,8 @@ public class InternalNotificationController {
                                           SquareClientProvider squareClientProvider, BusinessRepository businesses,
                                           com.salonreview.sms.VipRebookEligibilityService vipRebookEligibility,
                                           com.salonreview.marketing.AcademyLeadService academyLeads,
-                                          GeoIpService geoIp) {
+                                          GeoIpService geoIp, com.salonreview.sms.PromoAutoDiscountSwitch autoDiscount) {
+        this.autoDiscount = autoDiscount;
         this.geoIp = geoIp;
         this.vipRebookEligibility = vipRebookEligibility;
         this.academyLeads = academyLeads;
@@ -275,6 +277,12 @@ public class InternalNotificationController {
             return Map.of("enrolled", false, "reason", "not_configured");
         }
         String groupId = terms.get().squareCustomerGroupId();
+        // The automatic Square rule gives the amount once per line item, so it is switched off: the client is not put in the
+        // group and the manager applies the one order-level discount by hand (see PromoAutoDiscountSwitch).
+        if (!autoDiscount.enabled()) {
+            sendPromoAlert(businessId, body);
+            return Map.of("enrolled", true, "activation", "manual");
+        }
         // The discount is taken off when the visit is paid. For a visit on a later day the client joins the group on
         // that day (PromoVisitDayEnrollmentService); joining now and leaving at midnight meant no discount at checkout.
         Instant visitAt = parseInstantOrNull(body.appointmentStartAt());
