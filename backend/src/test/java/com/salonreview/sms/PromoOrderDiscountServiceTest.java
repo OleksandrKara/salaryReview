@@ -157,6 +157,20 @@ class PromoOrderDiscountServiceTest {
     }
 
     @Test
+    @DisplayName("a manicure paid with a cashier's own discount, then a pedicure ticket the same day: the second gets nothing")
+    void cashierDiscountOnAnotherOrderCounts() throws Exception {
+        jdbc.update("INSERT INTO square_order (business_id, square_order_id, square_customer_id, state, closed_at, created_at, discounts_json) "
+                + "VALUES (?, 'EARLIER', 'C1', 'COMPLETED', ?, ?, ?::jsonb)", b, java.sql.Timestamp.from(NOON.minusSeconds(3600)),
+                java.sql.Timestamp.from(NOON.minusSeconds(7200)), "[{\"name\":\"Same day rebooking discount\",\"appliedMoney\":10.00}]");
+        stub(order("OPEN", "C1", 1, "[]", 10400));
+        assertThat(service(PromoOrderDiscountService.Mode.LIVE).handle(b, "ORD")).isNull();
+        verify(square, never()).addOrderDiscount(anyString(), anyInt(), anyString(), anyString());
+        // an earlier order that carried some other discount does not block it
+        jdbc.update("UPDATE square_order SET discounts_json = '[{\"name\":\"Birthday\",\"appliedMoney\":5.00}]'::jsonb WHERE square_order_id = 'EARLIER'");
+        assertThat(service(PromoOrderDiscountService.Mode.LIVE).handle(b, "ORD")).isEqualTo("APPLIED");
+    }
+
+    @Test
     @DisplayName("a win-back visit takes the $5 discount")
     void winback() throws Exception {
         jdbc.update("DELETE FROM square_booking WHERE business_id = ?", b);
