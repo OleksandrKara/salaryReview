@@ -52,7 +52,14 @@ public class PromoVisitsMorningAlert {
         for (long businessId : orders.businesses()) {
             try {
                 String text = message(businessId);
-                if (text != null) telegram.sendPlainText(businessId, text);
+                if (text == null) continue;
+                // The claim comes first: a second firing of the job the same day finds it taken and sends nothing.
+                java.sql.Date day = java.sql.Date.valueOf(clock.instant().atZone(SameDayRebookingTriggerService.SALON_ZONE).toLocalDate());
+                int claimed = jdbc.update("INSERT INTO promo_morning_alert_sent (business_id, alert_day) VALUES (?, ?) ON CONFLICT DO NOTHING", businessId, day);
+                if (claimed == 0) continue;
+                if (!telegram.sendPlainText(businessId, text)) {
+                    jdbc.update("DELETE FROM promo_morning_alert_sent WHERE business_id = ? AND alert_day = ?", businessId, day);
+                }
             } catch (RuntimeException e) {
                 log.warn("Promo visits morning list failed for business {}: {}", businessId, e.toString());
             }

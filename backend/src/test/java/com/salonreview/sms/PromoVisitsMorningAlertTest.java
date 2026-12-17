@@ -70,4 +70,22 @@ class PromoVisitsMorningAlertTest {
         booking("C1", NOTE, "2026-12-18T22:00:00Z", "ACCEPTED");
         assertThat(alert.message(b)).contains("added to the order by itself");
     }
+
+    @Test
+    @DisplayName("the job firing twice the same day sends the list once; a failed send can be tried again")
+    void sendsOncePerDay() {
+        TelegramNotificationService telegram = mock(TelegramNotificationService.class);
+        when(orders.mode()).thenReturn(PromoOrderDiscountService.Mode.LIVE);
+        booking("C1", NOTE, "2026-12-18T22:00:00Z", "ACCEPTED");
+        when(telegram.sendPlainText(org.mockito.ArgumentMatchers.eq(b), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        PromoVisitsMorningAlert alert = new PromoVisitsMorningAlert(jdbc, orders, telegram, MORNING);
+        alert.send();
+        alert.send();
+        org.mockito.Mockito.verify(telegram, org.mockito.Mockito.times(1)).sendPlainText(org.mockito.ArgumentMatchers.eq(b), org.mockito.ArgumentMatchers.anyString());
+        jdbc.update("DELETE FROM promo_morning_alert_sent");
+        when(telegram.sendPlainText(org.mockito.ArgumentMatchers.eq(b), org.mockito.ArgumentMatchers.anyString())).thenReturn(false, true);
+        alert.send();
+        alert.send();
+        org.mockito.Mockito.verify(telegram, org.mockito.Mockito.times(3)).sendPlainText(org.mockito.ArgumentMatchers.eq(b), org.mockito.ArgumentMatchers.anyString());
+    }
 }
