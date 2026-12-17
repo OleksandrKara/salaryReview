@@ -98,10 +98,12 @@ public class PromoOrderDiscountService {
         long min = config.get().getMinSpendCents() == null ? 0 : config.get().getMinSpendCents();
         if (subtotal < min) return null;
 
-        // One promo discount per client per visit day, however many orders the day has.
+        // One promo discount per client per visit day, however many orders or appointments the day has: ours (the log)
+        // or one a cashier already put on another order today (the Square mirror).
         Integer others = jdbc.queryForObject("SELECT count(*) FROM promo_order_discount_log WHERE business_id = ? AND customer_id = ? AND visit_day = ? "
                 + "AND order_id <> ?", Integer.class, businessId, customerId, java.sql.Date.valueOf(today), orderId);
         if (others != null && others > 0) return null;
+        if (otherOrderHasPromoToday(businessId, customerId, orderId, today)) return null;
 
         long discount = config.get().getDiscountCents() == null ? 0 : config.get().getDiscountCents();
         String action = mode == Mode.LIVE ? "APPLIED" : "WOULD_APPLY";
@@ -143,6 +145,26 @@ public class PromoOrderDiscountService {
     }
 
     record PromoVisit(String bookingId, String code) {}
+
+    /** A rebooking or win-back discount already sits on another order of this client (merged profiles included) today. */
+    boolean otherOrderHasPromoToday(Long businessId, String customerId, String orderId, LocalDate today) {
+        List<String> ids = new ArrayList<>(List.of(customerId));
+        ids.addAll(jdbc.queryForList("SELECT old_id FROM square_customer_alias WHERE business_id = ? AND current_id = ?", String.class, businessId, customerId));
+        String in = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
+        Instant from = today.atStartOfDay(SameDayRebookingTriggerService.SALON_ZONE).toInstant();
+        Instant to = today.plusDays(1).atStartOfDay(SameDayRebookingTriggerService.SALON_ZONE).toInstant();
+        List<Object> args = new ArrayList<>();
+        args.add(businessId);
+        args.addAll(ids);
+        args.add(orderId);
+        args.add(Timestamp.from(from));
+        args.add(Timestamp.from(to));
+        Integer n = jdbc.queryForObject("SELECT count(*) FROM square_order WHERE business_id = ? AND square_customer_id IN (" + in + ") AND square_order_id <> ? "
+                + "AND state IN ('OPEN', 'COMPLETED') AND coalesce(closed_at, created_at) >= ? AND coalesce(closed_at, created_at) < ? "
+                + "AND (discounts_json::text ILIKE '%rebooking%' OR discounts_json::text ILIKE '%win-back%' OR discounts_json::text ILIKE '%winback%')",
+                Integer.class, args.toArray());
+        return n != null && n > 0;
+    }
 
     /** A confirmed visit of this client today that carries the promo note (aliases of merged profiles included). */
     Optional<PromoVisit> promoVisitToday(Long businessId, String customerId, LocalDate today) {
