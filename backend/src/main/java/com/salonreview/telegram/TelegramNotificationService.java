@@ -507,6 +507,11 @@ public class TelegramNotificationService {
         return publicBaseUrl + "/admin/leads?" + (businessId == null ? "" : "business=" + businessId + "&") + "tab=needs-reply";
     }
 
+    /** Same link for callers outside this package (the promo morning list): null when there is no phone. */
+    public String leadLinkForPhone(String phoneNumber, Long businessId) {
+        return phoneNumber == null || phoneNumber.replaceAll("\\D", "").isEmpty() ? null : leadLink(phoneNumber, businessId);
+    }
+
     /** Leads CRM entry for this phone; the page resolves the phone to the lead (see /admin/leads/open). */
     String leadLink(String phoneNumber, Long businessId) {
         return publicBaseUrl + "/admin/leads/open?phone=" + URLEncoder.encode(phoneNumber, StandardCharsets.UTF_8)
