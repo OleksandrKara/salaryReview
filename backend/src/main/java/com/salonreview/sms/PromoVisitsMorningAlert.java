@@ -27,6 +27,7 @@ import java.util.Locale;
 public class PromoVisitsMorningAlert {
 
     private static final Logger log = LoggerFactory.getLogger(PromoVisitsMorningAlert.class);
+    private static final String SQUARE_CUSTOMER_URL = "https://app.squareup.com/dashboard/customers/directory/customer/";
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.US);
 
     private final JdbcTemplate jdbc;
@@ -71,7 +72,7 @@ public class PromoVisitsMorningAlert {
         Instant from = today.atStartOfDay(SameDayRebookingTriggerService.SALON_ZONE).toInstant();
         Instant to = today.plusDays(1).atStartOfDay(SameDayRebookingTriggerService.SALON_ZONE).toInstant();
         List<String> lines = new ArrayList<>();
-        jdbc.query("SELECT b.start_at, b.seller_note, c.given_name, c.family_name, b.appointment_segments_json::text FROM square_booking b "
+        jdbc.query("SELECT b.start_at, b.seller_note, c.given_name, c.family_name, b.appointment_segments_json::text, c.phone_number, b.square_customer_id FROM square_booking b "
                         + "LEFT JOIN square_customer c ON c.business_id = b.business_id AND c.square_customer_id = b.square_customer_id "
                         + "WHERE b.business_id = ? AND b.status IN ('ACCEPTED', 'PENDING') AND b.start_at >= ? AND b.start_at < ? "
                         + "AND b.seller_note LIKE ? AND b.seller_note NOT LIKE ? ORDER BY b.start_at",
@@ -81,8 +82,14 @@ public class PromoVisitsMorningAlert {
                     String name = (given + (family.isEmpty() ? "" : " " + family.charAt(0) + ".")).trim();
                     String amount = rs.getString(2) != null && rs.getString(2).contains("Win-back promo") ? "$5" : "$10";
                     String tech = technician(businessId, rs.getString(5));
-                    lines.add(TIME.format(rs.getTimestamp(1).toInstant().atZone(SameDayRebookingTriggerService.SALON_ZONE)) + "  "
+                    StringBuilder line = new StringBuilder(TIME.format(rs.getTimestamp(1).toInstant().atZone(SameDayRebookingTriggerService.SALON_ZONE)) + "  "
                             + (name.isEmpty() ? "client" : name) + (tech == null ? "" : ", " + tech) + "  (" + amount + ")");
+                    // One tap to the client's lead card in the CRM, and one to the Square profile.
+                    String lead = telegram.leadLinkForPhone(rs.getString(6), businessId);
+                    if (lead != null) line.append("\nCRM: ").append(lead);
+                    String customerId = rs.getString(7);
+                    if (customerId != null && !customerId.isBlank()) line.append("\nSquare: ").append(SQUARE_CUSTOMER_URL).append(customerId);
+                    lines.add(line.toString());
                 },
                 businessId, Timestamp.from(from), Timestamp.from(to), "%" + PromoVisitDayEnrollmentService.AUTO_NOTE_MARK + "%",
                 "%" + PromoVisitDayEnrollmentService.NOT_APPLIED_MARK + "%");
@@ -90,7 +97,7 @@ public class PromoVisitsMorningAlert {
         String how = orders.mode() == PromoOrderDiscountService.Mode.LIVE
                 ? "The discount is added to the order by itself. If it is missing on an order of $99 or more, add 'Same-Day Rebooking Auto-Discount' once."
                 : "Add the discount by hand, ONCE per order, if it is $99 or more: 'Same-Day Rebooking Auto-Discount' (one discount for the whole order, not per item).";
-        return "🎁 Promo visits today\n" + String.join("\n", lines) + "\n\n" + how;
+        return "🎁 Promo visits today\n" + String.join("\n\n", lines) + "\n\n" + how;
     }
 
     private String technician(long businessId, String segmentsJson) {

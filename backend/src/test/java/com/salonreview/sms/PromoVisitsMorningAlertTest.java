@@ -88,4 +88,19 @@ class PromoVisitsMorningAlertTest {
         alert.send();
         org.mockito.Mockito.verify(telegram, org.mockito.Mockito.times(3)).sendPlainText(org.mockito.ArgumentMatchers.eq(b), org.mockito.ArgumentMatchers.anyString());
     }
+
+    @Test
+    @DisplayName("each visit carries a link to the client's lead card in the CRM and to the Square profile")
+    void visitsCarryLinks() {
+        when(orders.mode()).thenReturn(PromoOrderDiscountService.Mode.LIVE);
+        jdbc.update("UPDATE square_customer SET phone_number = '+16195550100' WHERE business_id = ? AND square_customer_id = 'C1'", b);
+        booking("C1", NOTE, "2026-12-18T22:00:00Z", "ACCEPTED");
+        TelegramNotificationService telegram = mock(TelegramNotificationService.class);
+        when(telegram.leadLinkForPhone("+16195550100", b)).thenReturn("https://salon.example/admin/leads/open?phone=%2B16195550100&business=" + b);
+        String text = new PromoVisitsMorningAlert(jdbc, orders, telegram, MORNING).message(b);
+        assertThat(text).contains("CRM: https://salon.example/admin/leads/open?phone=").contains("Square: https://app.squareup.com/dashboard/customers/directory/customer/C1");
+        // no phone, no CRM line; the Square line stays
+        String noPhone = new PromoVisitsMorningAlert(jdbc, orders, mock(TelegramNotificationService.class), MORNING).message(b);
+        assertThat(noPhone).doesNotContain("CRM:").contains("Square: https://app.squareup.com");
+    }
 }
