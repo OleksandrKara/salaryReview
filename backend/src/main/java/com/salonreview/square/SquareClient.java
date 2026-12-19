@@ -2202,6 +2202,39 @@ public class SquareClient {
         return resp.path("payment");
     }
 
+    /** Raw refunds created at or after {@code begin}, all pages. Read-only. */
+    public List<com.fasterxml.jackson.databind.JsonNode> refundsSince(Instant begin) {
+        List<com.fasterxml.jackson.databind.JsonNode> all = new ArrayList<>();
+        String cursor = null;
+        do {
+            final String c = cursor;
+            com.fasterxml.jackson.databind.JsonNode resp = throttled(() -> http.get()
+                    .uri(b -> {
+                        b.path("/v2/refunds").queryParam("limit", 100).queryParam("begin_time", begin.toString());
+                        if (c != null) b.queryParam("cursor", c);
+                        return b.build();
+                    })
+                    .retrieve()
+                    .body(com.fasterxml.jackson.databind.JsonNode.class));
+            if (resp != null && resp.path("refunds").isArray()) resp.path("refunds").forEach(all::add);
+            cursor = resp == null ? null : resp.path("cursor").asText(null);
+        } while (cursor != null && !cursor.isBlank());
+        return all;
+    }
+
+    /** One payment as Square returns it, or empty when it cannot be read. Read-only. */
+    public java.util.Optional<com.fasterxml.jackson.databind.JsonNode> paymentRaw(String paymentId) {
+        try {
+            com.fasterxml.jackson.databind.JsonNode resp = throttled(() -> http.get()
+                    .uri("/v2/payments/{id}", paymentId)
+                    .retrieve()
+                    .body(com.fasterxml.jackson.databind.JsonNode.class));
+            return resp == null || !resp.path("payment").isObject() ? java.util.Optional.empty() : java.util.Optional.of(resp.path("payment"));
+        } catch (RuntimeException e) {
+            return java.util.Optional.empty();
+        }
+    }
+
     /** Refunds a payment in full; used only to clean up verification charges. */
     public com.fasterxml.jackson.databind.JsonNode landingRefundPayment(String paymentId, long amountCents) {
         Map<String, Object> body = new LinkedHashMap<>();
