@@ -38,6 +38,8 @@ class SquareRefundServiceTest {
 
     @Autowired private BusinessRepository businesses;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private ManualAdjustmentService adjustments;
+    @Autowired private com.salonreview.config.CurrentBusinessContext businessContext;
 
     private SquareClient square;
     private TelegramNotificationService telegram;
@@ -67,7 +69,7 @@ class SquareRefundServiceTest {
         telegram = mock(TelegramNotificationService.class);
         when(telegram.sendPlainText(anyLong(), anyString())).thenReturn(true);
         when(telegram.leadLinkForPhone("+18583424174", b)).thenReturn("https://salon.example/admin/leads/open?phone=x");
-        service = new SquareRefundService(jdbc, squares, telegram, "https://salon.example");
+        service = new SquareRefundService(jdbc, squares, telegram, adjustments, businessContext, "https://salon.example");
     }
 
     @Test
@@ -80,6 +82,7 @@ class SquareRefundServiceTest {
         verify(telegram).sendPlainText(eq(b), contains("Russian Gel-Overlay Manicure + Design"));
         verify(telegram).sendPlainText(eq(b), contains("Work by: Susan"));
         verify(telegram).sendPlainText(eq(b), contains("Reason: Returned goods"));
+        verify(telegram).sendPlainText(eq(b), contains("Taken from Susan's pay (Deduction $149.00"));
         verify(telegram).sendPlainText(eq(b), contains("CRM: https://salon.example/admin/leads/open"));
         verify(telegram).sendPlainText(eq(b), contains("Square: https://app.squareup.com/dashboard/customers/directory/customer/C1"));
         assertThat(service.sync(b)).isZero();
@@ -99,5 +102,58 @@ class SquareRefundServiceTest {
         verify(telegram, times(2)).sendPlainText(eq(b), contains("$30.00"));
         verify(telegram, never()).sendPlainText(eq(b), contains("$50.00"));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM square_refund WHERE business_id = ?", Integer.class, b)).isEqualTo(2);
+    }
+
+    private long adjustmentsFor(String refundId) {
+        return jdbc.queryForObject("SELECT count(*) FROM manual_adjustment WHERE square_refund_id = ?", Long.class, refundId);
+    }
+
+    @Test
+    @DisplayName("a refund of a commission technician's visit becomes a negative deduction dated the refund day, once")
+    void deductsFromCommissionTechnician() throws Exception {
+        when(square.refundsSince(org.mockito.ArgumentMatchers.any())).thenReturn(List.of(refund("R3", 14900, Instant.now().minusSeconds(60))));
+        service.sync(b);
+        service.sync(b);
+        assertThat(adjustmentsFor("R3")).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT gross || ' ' || kind || ' ' || service_name FROM manual_adjustment WHERE square_refund_id = 'R3'", String.class))
+                .isEqualTo("-149.00 SERVICE Square refund: Returned goods");
+        assertThat(jdbc.queryForObject("SELECT decision FROM square_refund WHERE square_refund_id = 'R3'", String.class)).isEqualTo("AUTO");
+    }
+
+    @Test
+    @DisplayName("a full refund that returned the tip also takes the tip (after the card fee) out as a flat deduction")
+    void tipComesBackToo() throws Exception {
+        when(square.paymentRaw(anyString())).thenReturn(Optional.of(JSON.readTree("{\"order_id\":\"ORIG\",\"customer_id\":\"C1\",\"total_money\":{\"amount\":8700},\"tip_money\":{\"amount\":200}}")));
+        when(square.refundsSince(org.mockito.ArgumentMatchers.any())).thenReturn(List.of(refund("R4", 8700, Instant.now().minusSeconds(60))));
+        service.sync(b);
+        assertThat(adjustmentsFor("R4")).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT gross FROM manual_adjustment WHERE square_refund_id = 'R4' AND kind = 'SERVICE'", java.math.BigDecimal.class)).isEqualByComparingTo("-85.00");
+        assertThat(jdbc.queryForObject("SELECT flat_amount FROM manual_adjustment WHERE square_refund_id = 'R4' AND kind = 'FLAT'", java.math.BigDecimal.class).signum()).isEqualTo(-1);
+    }
+
+    @Test
+    @DisplayName("an hourly (W2) technician's pay is not touched, and the message says so")
+    void w2IsNotTouched() throws Exception {
+        jdbc.update("UPDATE providers SET worker_type = 'W2' WHERE business_id = ?", b);
+        when(square.refundsSince(org.mockito.ArgumentMatchers.any())).thenReturn(List.of(refund("R5", 14900, Instant.now().minusSeconds(60))));
+        service.sync(b);
+        assertThat(adjustmentsFor("R5")).isZero();
+        verify(telegram).sendPlainText(eq(b), contains("Pay not changed: Susan is paid by the hour."));
+    }
+
+    @Test
+    @DisplayName("a returned deposit, and a visit nobody can be matched to, change no pay and say what to do")
+    void depositAndUnknown() throws Exception {
+        jdbc.update("UPDATE square_order SET line_items_json = ?::jsonb WHERE business_id = ? AND square_order_id = 'ORIG'", "[{\"name\":\"Deposit\",\"totalMoney\":100.00}]", b);
+        when(square.refundsSince(org.mockito.ArgumentMatchers.any())).thenReturn(List.of(refund("R6", 10000, Instant.now().minusSeconds(60))));
+        service.sync(b);
+        assertThat(adjustmentsFor("R6")).isZero();
+        verify(telegram).sendPlainText(eq(b), contains("A deposit was returned"));
+        jdbc.update("UPDATE square_order SET line_items_json = ?::jsonb WHERE business_id = ? AND square_order_id = 'ORIG'", "[{\"name\":\"Manicure\",\"totalMoney\":100.00}]", b);
+        jdbc.update("DELETE FROM square_booking WHERE business_id = ?", b);
+        when(square.refundsSince(org.mockito.ArgumentMatchers.any())).thenReturn(List.of(refund("R7", 10000, Instant.now().minusSeconds(60))));
+        service.sync(b);
+        assertThat(adjustmentsFor("R7")).isZero();
+        verify(telegram).sendPlainText(eq(b), contains("could not tell who did the work"));
     }
 }
