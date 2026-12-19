@@ -33,7 +33,7 @@ public class RebookingDiscountOverageService {
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("MMM d, h:mm a");
 
     /** A completed order and what the rebooking discounts on it add up to. */
-    record Candidate(long businessId, String orderId, String customerName, Instant closedAt, int appliedCents, int allowedCents) {
+    public record Candidate(long businessId, String orderId, String customerName, Instant closedAt, int appliedCents, int allowedCents) {
     }
 
     private final JdbcTemplate jdbc;
@@ -42,6 +42,12 @@ public class RebookingDiscountOverageService {
     public RebookingDiscountOverageService(JdbcTemplate jdbc, TelegramNotificationService telegram) {
         this.jdbc = jdbc;
         this.telegram = telegram;
+    }
+
+    /** Records that this order's over-the-limit case was already told to staff (by the paid-order message), so it is not repeated. */
+    public void markAlerted(long businessId, String orderId, int appliedCents, int allowedCents) {
+        jdbc.update("INSERT INTO rebooking_discount_overage_alert (business_id, square_order_id, applied_cents, allowed_cents, alerted, alerted_at) "
+                + "VALUES (?, ?, ?, ?, TRUE, now()) ON CONFLICT (business_id, square_order_id) DO NOTHING", businessId, orderId, appliedCents, allowedCents);
     }
 
     /** The cents of rebooking discount in an order's discounts JSON; unreadable input counts as none. */
@@ -74,7 +80,7 @@ public class RebookingDiscountOverageService {
         return alerted;
     }
 
-    List<Candidate> candidates() {
+    public List<Candidate> candidates() {
         var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
         record Row(long businessId, String orderId, String customerId, String name, Instant closedAt, int applied, int allowed, boolean alerted) {}
         // A little more than the alert window, so the earlier orders of the same client and day are in the sum.
