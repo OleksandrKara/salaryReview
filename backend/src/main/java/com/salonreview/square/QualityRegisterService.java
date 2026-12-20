@@ -155,7 +155,9 @@ public class QualityRegisterService {
                 Long doer = memberToProvider.get(redoSeg.path("teamMemberId").asText());
                 LocalDate day = b.start().atZone(LA).toLocalDate();
                 final Long originalFinal = original;
-                boolean recorded = redoRows.stream().anyMatch(r -> (originalFinal == null || r[1].equals(originalFinal))
+                // The same master redoing her own work cannot go on the Redos page (nothing to move), so the booking is the record.
+                boolean sameMaster = original != null && original.equals(doer);
+                boolean recorded = sameMaster || redoRows.stream().anyMatch(r -> (originalFinal == null || r[1].equals(originalFinal))
                         && Math.abs(java.time.temporal.ChronoUnit.DAYS.between((LocalDate) r[4], day)) <= 3);
                 notes.add(new RedoNote(b.id(), WHEN.format(b.start().atZone(LA)), name(names, doer), name(names, original), b.client(),
                         "Redo service (" + redoSeg.path("durationMinutes").asInt() + " min)", recorded));

@@ -155,4 +155,15 @@ class QualityRegisterServiceTest {
         jdbc.update("INSERT INTO redo (original_provider_id, redo_provider_id, original_date, redo_date, amount, created_by) VALUES (?, ?, ?, ?, 99, 'test')", lesya, tatiana, day.minusDays(6), day);
         assertThat(run().redoNotes().get(0).recorded()).isTrue();
     }
+
+    @Test
+    @DisplayName("a Redo booking where the master redoes her own work needs no Redos page entry")
+    void sameMasterRedoIsRecorded() {
+        jdbc.update("INSERT INTO fix_service_variation (business_id, square_variation_id, label, provider_id, kind) VALUES (?, 'REDOLESYA2', 'Redo: Lesya', ?, 'REDO')", b, lesya);
+        booking("RS2", 2, "C3", "TM-L", "REDOLESYA2", "ACCEPTED", null);
+        var reg = run();
+        assertThat(reg.redoNotes()).hasSize(1);
+        assertThat(reg.redoNotes().get(0).recorded()).isTrue();
+        assertThat(reg.summary().stream().filter(r -> r.name().equals("Lesya Petrova")).findFirst().orElseThrow().redoCandidates()).isZero();
+    }
 }
