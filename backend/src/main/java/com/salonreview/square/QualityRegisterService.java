@@ -81,10 +81,16 @@ public class QualityRegisterService {
         for (Map.Entry<Long, String> e : names.entrySet()) firstName.putIfAbsent(e.getValue().split(" ")[0].toLowerCase(Locale.ROOT), e.getKey());
         Map<String, Long> variationAuthor = new HashMap<>();
         Set<String> fixVariations = new java.util.HashSet<>();
-        jdbc.query("SELECT square_variation_id, provider_id FROM fix_service_variation WHERE business_id = ?", rs -> {
-            fixVariations.add(rs.getString(1));
+        Map<String, Long> redoVariations = new HashMap<>();
+        jdbc.query("SELECT square_variation_id, provider_id, kind FROM fix_service_variation WHERE business_id = ?", rs -> {
             long pid = rs.getLong(2);
-            if (!rs.wasNull()) variationAuthor.put(rs.getString(1), pid);
+            boolean hasAuthor = !rs.wasNull();
+            if ("REDO".equals(rs.getString(3))) {
+                redoVariations.put(rs.getString(1), hasAuthor ? pid : null);
+                return;
+            }
+            fixVariations.add(rs.getString(1));
+            if (hasAuthor) variationAuthor.put(rs.getString(1), pid);
         }, businessId);
 
         List<Booking> bookings = jdbc.query("SELECT b.square_booking_id, b.start_at, b.status, b.square_customer_id, b.seller_note, b.appointment_segments_json::text, "
@@ -130,14 +136,30 @@ public class QualityRegisterService {
                     attention = originalId == null;
                 }
                 // Over 60 minutes, or a note that says redo: not a fix any more, a person should decide.
-                int fixMinutes = fixSeg.path("durationMinutes").asInt();
+                int fixMinutes = 0;
+                for (JsonNode sg : segs) if (fixVariations.contains(sg.path("serviceVariationId").asText())) fixMinutes += sg.path("durationMinutes").asInt();
                 if (fixMinutes > 60 || (b.note() != null && REDO_WORD.matcher(b.note()).find())) {
                     attention = true;
                     how = how + "; over 60 minutes or a redo note: is it a redo?";
                 }
-                fixes.add(new FixRow(b.id(), WHEN.format(b.start().atZone(LA)), b.status(), name(names, fixerId), fixSeg.path("durationMinutes").asInt(),
+                fixes.add(new FixRow(b.id(), WHEN.format(b.start().atZone(LA)), b.status(), name(names, fixerId), fixMinutes,
                         originalId == null ? "" : name(names, originalId), how, b.client(), clip(b.note()), attention));
                 if (inSummary && "ACCEPTED".equals(b.status()) && originalId != null) fixCount.merge(originalId, 1, Integer::sum);
+                continue;
+            }
+            JsonNode redoSeg = null;
+            for (JsonNode sg : segs) if (redoVariations.containsKey(sg.path("serviceVariationId").asText())) redoSeg = sg;
+            if (redoSeg != null) {
+                if (!"ACCEPTED".equals(b.status())) continue;
+                Long original = redoVariations.get(redoSeg.path("serviceVariationId").asText());
+                Long doer = memberToProvider.get(redoSeg.path("teamMemberId").asText());
+                LocalDate day = b.start().atZone(LA).toLocalDate();
+                final Long originalFinal = original;
+                boolean recorded = redoRows.stream().anyMatch(r -> (originalFinal == null || r[1].equals(originalFinal))
+                        && Math.abs(java.time.temporal.ChronoUnit.DAYS.between((LocalDate) r[4], day)) <= 3);
+                notes.add(new RedoNote(b.id(), WHEN.format(b.start().atZone(LA)), name(names, doer), name(names, original), b.client(),
+                        "Redo service (" + redoSeg.path("durationMinutes").asInt() + " min)", recorded));
+                if (inSummary && !recorded && original != null) noteCount.merge(original, 1, Integer::sum);
                 continue;
             }
             if (!"ACCEPTED".equals(b.status())) continue;

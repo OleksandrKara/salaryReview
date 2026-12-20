@@ -138,4 +138,21 @@ class QualityRegisterServiceTest {
         assertThat(reg.fixes().stream().filter(f -> f.bookingId().equals("LF1")).findFirst().orElseThrow().needsAttention()).isTrue();
         assertThat(reg.fixes().stream().filter(f -> f.bookingId().equals("LF2")).findFirst().orElseThrow().how()).contains("is it a redo?");
     }
+
+    @Test
+    @DisplayName("a Redo service booking names the original master, and is flagged until it is on the Redos page")
+    void redoServiceBooking() {
+        jdbc.update("INSERT INTO fix_service_variation (business_id, square_variation_id, label, provider_id, kind) VALUES (?, 'REDOLESYA', 'Redo: Lesya', ?, 'REDO')", b, lesya);
+        booking("RS1", 3, "C2", "TM-T", "REDOLESYA", "ACCEPTED", null);
+        var reg = run();
+        assertThat(reg.redoNotes()).hasSize(1);
+        assertThat(reg.redoNotes().get(0).originalMaster()).isEqualTo("Lesya Petrova");
+        assertThat(reg.redoNotes().get(0).master()).isEqualTo("Tatiana Nazirova");
+        assertThat(reg.redoNotes().get(0).recorded()).isFalse();
+        assertThat(reg.summary().stream().filter(r -> r.name().equals("Lesya Petrova")).findFirst().orElseThrow().redoCandidates()).isEqualTo(1);
+        assertThat(reg.summary().stream().filter(r -> r.name().equals("Lesya Petrova")).findFirst().orElseThrow().bookings()).isZero();
+        LocalDate day = Instant.now().minusSeconds(3 * 86400 + 3600).atZone(ZoneId.of("America/Los_Angeles")).toLocalDate();
+        jdbc.update("INSERT INTO redo (original_provider_id, redo_provider_id, original_date, redo_date, amount, created_by) VALUES (?, ?, ?, ?, 99, 'test')", lesya, tatiana, day.minusDays(6), day);
+        assertThat(run().redoNotes().get(0).recorded()).isTrue();
+    }
 }
