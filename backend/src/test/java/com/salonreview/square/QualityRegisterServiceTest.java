@@ -138,7 +138,7 @@ class QualityRegisterServiceTest {
         assertThat(reg.redoNotes()).hasSize(1);
         assertThat(reg.redoNotes().get(0).originalMaster()).isEqualTo("Lesya Petrova");
         assertThat(reg.redoNotes().get(0).master()).isEqualTo("Tatiana Nazirova");
-        assertThat(reg.redoNotes().get(0).note()).contains("over 60 minutes (90 min)");
+        assertThat(reg.redoNotes().get(0).note()).contains("over 60 minutes (90 min, estimate)");
         assertThat(reg.redoNotes().get(0).recorded()).isFalse();
         var lesyaRow = reg.summary().stream().filter(r -> r.name().equals("Lesya Petrova")).findFirst().orElseThrow();
         assertThat(lesyaRow.redoCandidates()).isEqualTo(1);
@@ -166,5 +166,29 @@ class QualityRegisterServiceTest {
         booking("LF2", 1, "C1", "TM-L", FIX, "ACCEPTED", "Redo (same master)");
         var reg = run();
         assertThat(reg.fixes().stream().filter(f -> f.bookingId().equals("LF2")).findFirst().orElseThrow().how()).contains("is it a redo?");
+    }
+
+    @Test
+    @DisplayName("an estimate of 2 hours becomes a fix when the master reports 55 minutes, and stays a redo when she reports 100")
+    void reportedTimeDecides() {
+        jdbc.update("INSERT INTO fix_service_variation (business_id, square_variation_id, label, provider_id) VALUES (?, 'FIXLESYA', 'Free Fix: Lesya', ?)", b, lesya);
+        Instant day = Instant.now().minusSeconds(2 * 86400);
+        for (String id : new String[]{"E1", "E2"}) {
+            jdbc.update("INSERT INTO square_booking (business_id, square_booking_id, square_customer_id, status, start_at, seller_note, appointment_segments_json) VALUES (?, ?, 'C1', 'ACCEPTED', ?, null, ?::jsonb)",
+                    b, id, Timestamp.from(day), "[{\"teamMemberId\":\"TM-T\",\"durationMinutes\":120,\"serviceVariationId\":\"FIXLESYA\"}]");
+        }
+        // Before anything is reported both are 2-hour estimates, so both are redos.
+        assertThat(run().redoNotes()).hasSize(2);
+        String s1 = day.toString(), e1 = day.plusSeconds(55 * 60).toString(), e2 = day.plusSeconds(100 * 60).toString();
+        String blocks = "{\"blocks\":[{\"key\":\"E1\",\"start\":\"" + s1 + "\",\"end\":\"" + e1 + "\",\"kind\":\"APPT\"},{\"key\":\"E2\",\"start\":\"" + s1 + "\",\"end\":\"" + e2 + "\",\"kind\":\"APPT\"}],\"removed\":[]}";
+        jdbc.update("INSERT INTO timecard_review (business_id, provider_id, work_date, mode, status, blocks_json) VALUES (?, ?, ?, 'DRAFT', 'WORKER_CONFIRMED', ?)",
+                b, tatiana, LocalDate.now(ZoneId.of("America/Los_Angeles")).minusDays(2), blocks);
+        var reg = run();
+        assertThat(reg.fixes()).hasSize(1);
+        assertThat(reg.fixes().get(0).bookingId()).isEqualTo("E1");
+        assertThat(reg.fixes().get(0).minutes()).isEqualTo(55);
+        assertThat(reg.fixes().get(0).timeSource()).isEqualTo("reported");
+        assertThat(reg.redoNotes()).hasSize(1);
+        assertThat(reg.redoNotes().get(0).note()).contains("100 min, reported");
     }
 }

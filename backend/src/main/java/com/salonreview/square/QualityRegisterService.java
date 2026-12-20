@@ -48,7 +48,7 @@ public class QualityRegisterService {
 
     public record SummaryRow(Long providerId, String name, int bookings, int fixesOfOwnWork, double fixesPer100, int redos, int redoCandidates) {}
 
-    public record FixRow(String bookingId, String when, String status, String fixer, int minutes, String originalMaster, String how,
+    public record FixRow(String bookingId, String when, String status, String fixer, int minutes, String timeSource, String originalMaster, String how,
                          String client, String note, boolean needsAttention) {}
 
     public record RedoNote(String bookingId, String when, String master, String originalMaster, String client, String note, boolean recorded) {}
@@ -96,6 +96,20 @@ public class QualityRegisterService {
                 (rs, i) -> new Booking(rs.getString(1), rs.getTimestamp(2).toInstant(), rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7)),
                 businessId, from);
 
+        // Minutes the master reported in her confirmed time journal, per appointment (the block key is the booking id).
+        Map<String, Integer> reported = new HashMap<>();
+        jdbc.query("SELECT blocks_json FROM timecard_review WHERE business_id = ? AND status IN ('WORKER_CONFIRMED', 'APPROVED') AND blocks_json IS NOT NULL "
+                + "AND work_date >= ?::date - 1", rs -> {
+            try {
+                for (JsonNode bl : JSON.readTree(rs.getString(1)).path("blocks")) {
+                    if (!"APPT".equals(bl.path("kind").asText())) continue;
+                    long mins = java.time.Duration.between(Instant.parse(bl.path("start").asText()), Instant.parse(bl.path("end").asText())).toMinutes();
+                    reported.merge(bl.path("key").asText(), (int) mins, Integer::sum);
+                }
+            } catch (Exception e) {
+                // an unreadable day is skipped: the booked time is used for it
+            }
+        }, businessId, from);
         List<FixRow> fixes = new ArrayList<>();
         List<RedoNote> notes = new ArrayList<>();
         Map<Long, Integer> mainCount = new HashMap<>(), fixCount = new HashMap<>(), noteCount = new HashMap<>();
@@ -131,8 +145,12 @@ public class QualityRegisterService {
                     }
                     attention = originalId == null;
                 }
-                int fixMinutes = 0;
-                for (JsonNode sg : segs) if (fixVariations.contains(sg.path("serviceVariationId").asText())) fixMinutes += sg.path("durationMinutes").asInt();
+                int bookedMinutes = 0;
+                for (JsonNode sg : segs) if (fixVariations.contains(sg.path("serviceVariationId").asText())) bookedMinutes += sg.path("durationMinutes").asInt();
+                // What the master reported decides; the booked time is only the manager's estimate until she does.
+                Integer actual = reported.get(b.id());
+                int fixMinutes = actual != null ? actual : bookedMinutes;
+                String timeSource = actual != null ? "reported" : "estimate";
                 if (fixMinutes > MAX_FIX_MINUTES) {
                     // More than an hour spent is a redo, whatever the service was called. The Redos page records it for the commission.
                     if ("ACCEPTED".equals(b.status())) {
@@ -142,10 +160,10 @@ public class QualityRegisterService {
                         boolean recorded = sameMaster || redoRows.stream().anyMatch(r -> (originalFinal == null || r[1].equals(originalFinal))
                                 && Math.abs(java.time.temporal.ChronoUnit.DAYS.between((LocalDate) r[4], day)) <= 3);
                         notes.add(new RedoNote(b.id(), WHEN.format(b.start().atZone(LA)), name(names, fixerId), name(names, originalId), b.client(),
-                                "Free Fix over 60 minutes (" + fixMinutes + " min)" + (b.note() == null ? "" : ": " + clip(b.note())), recorded));
+                                "Free Fix over 60 minutes (" + fixMinutes + " min, " + timeSource + ")" + (b.note() == null ? "" : ": " + clip(b.note())), recorded));
                         if (inSummary && !recorded && originalId != null) noteCount.merge(originalId, 1, Integer::sum);
                         if (originalId == null) {
-                            fixes.add(new FixRow(b.id(), WHEN.format(b.start().atZone(LA)), b.status(), name(names, fixerId), fixMinutes, "", how, b.client(), clip(b.note()), true));
+                            fixes.add(new FixRow(b.id(), WHEN.format(b.start().atZone(LA)), b.status(), name(names, fixerId), fixMinutes, timeSource, "", how, b.client(), clip(b.note()), true));
                         }
                     }
                     continue;
@@ -154,7 +172,7 @@ public class QualityRegisterService {
                     attention = true;
                     how = how + "; the note says redo: is it a redo?";
                 }
-                fixes.add(new FixRow(b.id(), WHEN.format(b.start().atZone(LA)), b.status(), name(names, fixerId), fixMinutes,
+                fixes.add(new FixRow(b.id(), WHEN.format(b.start().atZone(LA)), b.status(), name(names, fixerId), fixMinutes, timeSource,
                         originalId == null ? "" : name(names, originalId), how, b.client(), clip(b.note()), attention));
                 if (inSummary && "ACCEPTED".equals(b.status()) && originalId != null) fixCount.merge(originalId, 1, Integer::sum);
                 continue;

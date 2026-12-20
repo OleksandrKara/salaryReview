@@ -69,7 +69,7 @@ export default function QualityRegisterView({ register, language = null }: { reg
             <tbody className="divide-y divide-zinc-100">
               {register.fixes.map((f) => (
                 <tr key={f.bookingId} className={f.needsAttention ? 'bg-amber-50' : ''}>
-                  <td className={`${td} whitespace-nowrap`}>{f.when} ({f.minutes} {t(language, 'qMin')})</td><td className={td}>{f.status}</td><td className={td}>{f.fixer}</td>
+                  <td className={`${td} whitespace-nowrap`}>{f.when} ({f.minutes} {t(language, 'qMin')}, {f.timeSource === 'reported' ? t(language, 'qReported') : t(language, 'qEstimate')})</td><td className={td}>{f.status}</td><td className={td}>{f.fixer}</td>
                   <td className={`${td} font-medium`}>{f.originalMaster || '?'}</td><td className={`${td} text-zinc-500`}>{f.how}</td><td className={td}>{f.client}</td><td className={`${td} text-zinc-500`}>{f.note}</td>
                 </tr>
               ))}
