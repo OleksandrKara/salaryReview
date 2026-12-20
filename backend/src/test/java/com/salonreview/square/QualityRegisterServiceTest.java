@@ -106,4 +106,36 @@ class QualityRegisterServiceTest {
         assertThat(row.redos()).isEqualTo(1);
         assertThat(row.redoCandidates()).isZero();
     }
+
+    @Test
+    @DisplayName("an author service names whose work it is; a mismatch with the client's last visit is flagged, the note still settles it")
+    void authorServiceWins() {
+        jdbc.update("INSERT INTO fix_service_variation (business_id, square_variation_id, label, provider_id) VALUES (?, 'FIXBAYAN', 'Free Fix: Bayan', ?)", b, bayan);
+        booking("M5", 8, "C1", "TM-L", MAIN, "ACCEPTED", null);         // the client was with Lesya
+        booking("A1", 3, "C1", "TM-T", "FIXBAYAN", "ACCEPTED", null);   // but the fix service says Bayan
+        booking("A2", 2, "C2", "TM-T", "FIXBAYAN", "ACCEPTED", null);   // no earlier visit: the service alone decides
+        booking("A3", 1, "C1", "TM-T", "FIXBAYAN", "ACCEPTED", "fix after Bayan, mistake in the service"); // a note agrees with the service
+        var reg = run();
+        var a1 = reg.fixes().stream().filter(f -> f.bookingId().equals("A1")).findFirst().orElseThrow();
+        assertThat(a1.originalMaster()).isEqualTo("Bayan Dandiyeva");
+        assertThat(a1.needsAttention()).isTrue();
+        assertThat(a1.how()).contains("previous visit was with Lesya Petrova");
+        var a2 = reg.fixes().stream().filter(f -> f.bookingId().equals("A2")).findFirst().orElseThrow();
+        assertThat(a2.originalMaster()).isEqualTo("Bayan Dandiyeva");
+        assertThat(a2.needsAttention()).isFalse();
+        assertThat(a2.how()).isEqualTo("service chosen");
+        assertThat(reg.fixes().stream().filter(f -> f.bookingId().equals("A3")).findFirst().orElseThrow().needsAttention()).isFalse();
+    }
+
+    @Test
+    @DisplayName("a fix longer than 60 minutes, or with a redo note, is flagged for a decision")
+    void longFixIsFlagged() {
+        booking("L1", 4, "C1", "TM-L", MAIN, "ACCEPTED", null);
+        jdbc.update("INSERT INTO square_booking (business_id, square_booking_id, square_customer_id, status, start_at, seller_note, appointment_segments_json) VALUES (?, 'LF1', 'C1', 'ACCEPTED', ?, null, ?::jsonb)",
+                b, Timestamp.from(Instant.now().minusSeconds(2 * 86400)), "[{\"teamMemberId\":\"TM-L\",\"durationMinutes\":90,\"serviceVariationId\":\"" + FIX + "\"}]");
+        booking("LF2", 1, "C1", "TM-L", FIX, "ACCEPTED", "Redo (same master)");
+        var reg = run();
+        assertThat(reg.fixes().stream().filter(f -> f.bookingId().equals("LF1")).findFirst().orElseThrow().needsAttention()).isTrue();
+        assertThat(reg.fixes().stream().filter(f -> f.bookingId().equals("LF2")).findFirst().orElseThrow().how()).contains("is it a redo?");
+    }
 }

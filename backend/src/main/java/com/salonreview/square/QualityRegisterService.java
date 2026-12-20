@@ -79,7 +79,13 @@ public class QualityRegisterService {
                 }, businessId);
         Map<String, Long> firstName = new HashMap<>();
         for (Map.Entry<Long, String> e : names.entrySet()) firstName.putIfAbsent(e.getValue().split(" ")[0].toLowerCase(Locale.ROOT), e.getKey());
-        Set<String> fixVariations = Set.copyOf(jdbc.queryForList("SELECT square_variation_id FROM fix_service_variation WHERE business_id = ?", String.class, businessId));
+        Map<String, Long> variationAuthor = new HashMap<>();
+        Set<String> fixVariations = new java.util.HashSet<>();
+        jdbc.query("SELECT square_variation_id, provider_id FROM fix_service_variation WHERE business_id = ?", rs -> {
+            fixVariations.add(rs.getString(1));
+            long pid = rs.getLong(2);
+            if (!rs.wasNull()) variationAuthor.put(rs.getString(1), pid);
+        }, businessId);
 
         List<Booking> bookings = jdbc.query("SELECT b.square_booking_id, b.start_at, b.status, b.square_customer_id, b.seller_note, b.appointment_segments_json::text, "
                         + "trim(coalesce(c.given_name, '') || ' ' || coalesce(left(c.family_name, 1), '')) "
@@ -106,13 +112,29 @@ public class QualityRegisterService {
             if (fixSeg != null) {
                 Long fixerId = memberToProvider.get(fixSeg.path("teamMemberId").asText());
                 String how;
-                Long originalId = noteMaster(b.note(), firstName);
-                if (originalId != null) how = "from the note";
-                else {
-                    originalId = previousMaster(bookings, i, memberToProvider, fixVariations);
-                    how = originalId == null ? "unknown" : "client's previous visit";
+                Long previous = previousMaster(bookings, i, memberToProvider, fixVariations);
+                Long originalId = variationAuthor.get(fixSeg.path("serviceVariationId").asText());
+                boolean attention;
+                if (originalId != null) {
+                    how = "service chosen";
+                    // The chosen service and the client's last visit disagree: probably the wrong one was picked.
+                    attention = previous != null && !previous.equals(originalId) && noteMaster(b.note(), firstName) == null;
+                    if (attention) how = "service chosen, but the client's previous visit was with " + name(names, previous);
+                } else {
+                    originalId = noteMaster(b.note(), firstName);
+                    if (originalId != null) how = "from the note";
+                    else {
+                        originalId = previous;
+                        how = originalId == null ? "unknown" : "client's previous visit";
+                    }
+                    attention = originalId == null;
                 }
-                boolean attention = originalId == null;
+                // Over 60 minutes, or a note that says redo: not a fix any more, a person should decide.
+                int fixMinutes = fixSeg.path("durationMinutes").asInt();
+                if (fixMinutes > 60 || (b.note() != null && REDO_WORD.matcher(b.note()).find())) {
+                    attention = true;
+                    how = how + "; over 60 minutes or a redo note: is it a redo?";
+                }
                 fixes.add(new FixRow(b.id(), WHEN.format(b.start().atZone(LA)), b.status(), name(names, fixerId), fixSeg.path("durationMinutes").asInt(),
                         originalId == null ? "" : name(names, originalId), how, b.client(), clip(b.note()), attention));
                 if (inSummary && "ACCEPTED".equals(b.status()) && originalId != null) fixCount.merge(originalId, 1, Integer::sum);
