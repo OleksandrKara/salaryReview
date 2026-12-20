@@ -3,6 +3,7 @@ import 'server-only';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type {
+  QualityRegister,
   AbuseBlocksData,
   AppUser,
   PermissionsOverview,
@@ -302,6 +303,7 @@ export const serverApi = {
   listOwnerCustomers: () => serverFetch<OwnerCustomer[]>(`/api/owner-customers`),
 
   listRedos: () => serverFetch<Redo[]>(`/api/redos`),
+  getQualityRegister: (days = 90) => serverFetch<QualityRegister>(`/api/quality/register?days=${days}`),
 
   listLeads: () => serverFetch<Lead[]>(`/api/leads`),
 

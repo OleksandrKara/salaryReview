@@ -218,6 +218,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/metrics/**").hasAnyRole("OWNER", "MANAGER")
                         .requestMatchers("/api/time/admin/**").hasRole("OWNER")
                         .requestMatchers("/api/time/**").hasAnyRole("OWNER", "MANAGER")
+                        .requestMatchers("/api/quality/**").hasAnyRole("OWNER", "MANAGER")
                         // Manual adjustments: managers get read-only visibility (the routine payroll
                         // bookkeeping context they already see via redos/time), but adding or deleting one
                         // is owner-only — unlike redos below. GET matcher listed first so it wins.

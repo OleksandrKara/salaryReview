@@ -1437,6 +1437,12 @@ export interface Redo {
   serviceName: string | null;
 }
 
+export interface QualitySummaryRow { providerId: number; name: string; bookings: number; fixesOfOwnWork: number; fixesPer100: number; redos: number; redoCandidates: number }
+export interface QualityFixRow { bookingId: string; when: string; status: string; fixer: string; minutes: number; originalMaster: string; how: string; client: string; note: string; needsAttention: boolean }
+export interface QualityRedoNote { bookingId: string; when: string; master: string; originalMaster: string; client: string; note: string; recorded: boolean }
+export interface QualityRedoRow { id: number; originalMaster: string; redoMaster: string; originalDate: string; redoDate: string; amount: number; service: string | null }
+export interface QualityRegister { days: number; summaryDays: number; summary: QualitySummaryRow[]; fixes: QualityFixRow[]; redoNotes: QualityRedoNote[]; redos: QualityRedoRow[] }
+
 export interface RedoCreateRequest {
   originalProviderId: number;
   redoProviderId: number;
