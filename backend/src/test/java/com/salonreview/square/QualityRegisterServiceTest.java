@@ -128,31 +128,43 @@ class QualityRegisterServiceTest {
     }
 
     @Test
-    @DisplayName("a fix longer than 60 minutes, or with a redo note, is flagged for a decision")
-    void longFixIsFlagged() {
-        booking("L1", 4, "C1", "TM-L", MAIN, "ACCEPTED", null);
+    @DisplayName("a Free Fix of more than 60 minutes is a redo by time: it names the original master and is flagged until it is on the Redos page")
+    void longFixIsARedo() {
+        jdbc.update("INSERT INTO fix_service_variation (business_id, square_variation_id, label, provider_id) VALUES (?, 'FIXLESYA', 'Free Fix: Lesya', ?)", b, lesya);
         jdbc.update("INSERT INTO square_booking (business_id, square_booking_id, square_customer_id, status, start_at, seller_note, appointment_segments_json) VALUES (?, 'LF1', 'C1', 'ACCEPTED', ?, null, ?::jsonb)",
-                b, Timestamp.from(Instant.now().minusSeconds(2 * 86400)), "[{\"teamMemberId\":\"TM-L\",\"durationMinutes\":90,\"serviceVariationId\":\"" + FIX + "\"}]");
-        booking("LF2", 1, "C1", "TM-L", FIX, "ACCEPTED", "Redo (same master)");
+                b, Timestamp.from(Instant.now().minusSeconds(2 * 86400)), "[{\"teamMemberId\":\"TM-T\",\"durationMinutes\":90,\"serviceVariationId\":\"FIXLESYA\"}]");
         var reg = run();
-        assertThat(reg.fixes().stream().filter(f -> f.bookingId().equals("LF1")).findFirst().orElseThrow().needsAttention()).isTrue();
-        assertThat(reg.fixes().stream().filter(f -> f.bookingId().equals("LF2")).findFirst().orElseThrow().how()).contains("is it a redo?");
-    }
-
-    @Test
-    @DisplayName("a Redo service booking names the original master, and is flagged until it is on the Redos page")
-    void redoServiceBooking() {
-        jdbc.update("INSERT INTO fix_service_variation (business_id, square_variation_id, label, provider_id, kind) VALUES (?, 'REDOLESYA', 'Redo: Lesya', ?, 'REDO')", b, lesya);
-        booking("RS1", 3, "C2", "TM-T", "REDOLESYA", "ACCEPTED", null);
-        var reg = run();
+        assertThat(reg.fixes()).isEmpty();
         assertThat(reg.redoNotes()).hasSize(1);
         assertThat(reg.redoNotes().get(0).originalMaster()).isEqualTo("Lesya Petrova");
         assertThat(reg.redoNotes().get(0).master()).isEqualTo("Tatiana Nazirova");
+        assertThat(reg.redoNotes().get(0).note()).contains("over 60 minutes (90 min)");
         assertThat(reg.redoNotes().get(0).recorded()).isFalse();
-        assertThat(reg.summary().stream().filter(r -> r.name().equals("Lesya Petrova")).findFirst().orElseThrow().redoCandidates()).isEqualTo(1);
-        assertThat(reg.summary().stream().filter(r -> r.name().equals("Lesya Petrova")).findFirst().orElseThrow().bookings()).isZero();
-        LocalDate day = Instant.now().minusSeconds(3 * 86400 + 3600).atZone(ZoneId.of("America/Los_Angeles")).toLocalDate();
-        jdbc.update("INSERT INTO redo (original_provider_id, redo_provider_id, original_date, redo_date, amount, created_by) VALUES (?, ?, ?, ?, 99, 'test')", lesya, tatiana, day.minusDays(6), day);
-        assertThat(run().redoNotes().get(0).recorded()).isTrue();
+        var lesyaRow = reg.summary().stream().filter(r -> r.name().equals("Lesya Petrova")).findFirst().orElseThrow();
+        assertThat(lesyaRow.redoCandidates()).isEqualTo(1);
+        assertThat(lesyaRow.fixesOfOwnWork()).isZero();
+    }
+
+    @Test
+    @DisplayName("exactly 60 minutes is still a fix; the same master redoing her own work needs no Redos entry")
+    void sixtyIsAFixAndSameMasterIsRecorded() {
+        jdbc.update("INSERT INTO fix_service_variation (business_id, square_variation_id, label, provider_id) VALUES (?, 'FIXLESYA', 'Free Fix: Lesya', ?)", b, lesya);
+        jdbc.update("INSERT INTO square_booking (business_id, square_booking_id, square_customer_id, status, start_at, seller_note, appointment_segments_json) VALUES (?, 'S60', 'C1', 'ACCEPTED', ?, null, ?::jsonb)",
+                b, Timestamp.from(Instant.now().minusSeconds(3 * 86400)), "[{\"teamMemberId\":\"TM-L\",\"durationMinutes\":60,\"serviceVariationId\":\"FIXLESYA\"}]");
+        jdbc.update("INSERT INTO square_booking (business_id, square_booking_id, square_customer_id, status, start_at, seller_note, appointment_segments_json) VALUES (?, 'S120', 'C2', 'ACCEPTED', ?, null, ?::jsonb)",
+                b, Timestamp.from(Instant.now().minusSeconds(86400)), "[{\"teamMemberId\":\"TM-L\",\"durationMinutes\":120,\"serviceVariationId\":\"FIXLESYA\"}]");
+        var reg = run();
+        assertThat(reg.fixes()).hasSize(1);
+        assertThat(reg.fixes().get(0).bookingId()).isEqualTo("S60");
+        assertThat(reg.redoNotes()).hasSize(1);
+        assertThat(reg.redoNotes().get(0).recorded()).isTrue();
+    }
+
+    @Test
+    @DisplayName("a fix whose note says redo is flagged for a decision")
+    void redoNoteOnAFixIsFlagged() {
+        booking("LF2", 1, "C1", "TM-L", FIX, "ACCEPTED", "Redo (same master)");
+        var reg = run();
+        assertThat(reg.fixes().stream().filter(f -> f.bookingId().equals("LF2")).findFirst().orElseThrow().how()).contains("is it a redo?");
     }
 }
