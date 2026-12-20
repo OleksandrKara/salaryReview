@@ -46,7 +46,7 @@ export default function QualityRegisterView({ register, language = null }: { reg
           <ul className="space-y-2">
             {attention.map((f) => (
               <li key={f.bookingId} className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200">
-                {f.when}, {f.fixer}, {f.client}: {t(language, 'qUnknownOriginal')}{f.note ? ` (${f.note})` : ''}
+                {f.when}, {f.fixer}, {f.client}: {f.originalMaster ? `${f.originalMaster}: ${f.how}` : t(language, 'qUnknownOriginal')}{f.note ? ` (${f.note})` : ''}
               </li>
             ))}
             {missing.map((n) => (
