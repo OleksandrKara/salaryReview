@@ -1,5 +1,6 @@
 import { fmtReq } from '../lib/growthFormat';
 import { t, tf } from '../lib/i18n';
+import { InfoTip } from './InfoTip';
 import type { GrowthLevel, Language } from '../lib/types';
 
 // All five levels side by side as cards: what each asks for, the pay, and the master's own number against every limit.
@@ -21,7 +22,10 @@ export default function LevelLadder({ levels, current, language = null }: { leve
               <ul className="mt-3 flex flex-col gap-1.5 text-sm">
                 {l.requirements.map((r) => (
                   <li key={r.key} className="flex items-baseline justify-between gap-3">
-                    <span className="text-zinc-700">{t(language, `grReq_${r.key}` as Parameters<typeof t>[1])}</span>
+                    <span className="inline-flex items-center gap-1 text-zinc-700">
+                      {t(language, `grReq_${r.key}` as Parameters<typeof t>[1])}
+                      {r.key === 'PACE' && <InfoTip text={t(language, 'grAddOnsTip')} label={t(language, 'grPaceTitle')} />}
+                    </span>
                     <span className="whitespace-nowrap tabular-nums">
                       <span className="text-zinc-900">{tf(language, 'grLimitMax', { v: fmtReq(r.key, r.limit, h, m) })}</span>
                       {r.met != null && <span className={`ml-2 ${r.met ? 'text-emerald-700' : 'text-rose-700'}`} aria-label={r.met ? 'met' : 'not met'}>{r.met ? '✓' : '✗'}</span>}
