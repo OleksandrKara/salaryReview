@@ -44,7 +44,11 @@ public class QualityRegisterService {
 
     public record RedoRow(Long id, String originalMaster, String redoMaster, String originalDate, String redoDate, java.math.BigDecimal amount, String service) {}
 
-    public record Register(int days, int summaryDays, List<SummaryRow> summary, List<FixRow> fixes, List<RedoNote> redoNotes, List<RedoRow> redos) {}
+    /** A redo by another master, confirmed by her own reported time, that is not on the Redos page yet. */
+    public record AutoRedo(String bookingId, String customerId, LocalDate redoDate, Long originalId, Long redoId, int minutes) {}
+
+    public record Register(int days, int summaryDays, List<SummaryRow> summary, List<FixRow> fixes, List<RedoNote> redoNotes, List<RedoRow> redos,
+                           List<AutoRedo> toRecord) {}
 
     private final JdbcTemplate jdbc;
     private final CurrentBusinessContext businessContext;
@@ -132,6 +136,7 @@ public class QualityRegisterService {
         }, businessId, from);
         List<FixRow> fixes = new ArrayList<>();
         List<RedoNote> notes = new ArrayList<>();
+        List<AutoRedo> toRecord = new ArrayList<>();
         Map<Long, Integer> mainCount = new HashMap<>(), fixCount = new HashMap<>(), noteCount = new HashMap<>();
         List<Object[]> redoRows = jdbc.query("SELECT r.id, r.original_provider_id, r.redo_provider_id, r.original_date, r.redo_date, r.amount, r.service_name "
                         + "FROM redo r JOIN providers p ON p.id = r.original_provider_id WHERE p.business_id = ? AND r.redo_date >= ?::date - 1 ORDER BY r.redo_date DESC",
@@ -174,6 +179,9 @@ public class QualityRegisterService {
                                 && Math.abs(java.time.temporal.ChronoUnit.DAYS.between((LocalDate) r[4], day)) <= 3);
                         // Nothing to move when the same master redoes her own work, so it needs no Redos entry.
                         boolean recorded = sameMaster || onRedosPage;
+                        if (!onRedosPage && !sameMaster && actual != null && originalId != null && fixerId != null) {
+                            toRecord.add(new AutoRedo(b.id(), b.customer(), day, originalId, fixerId, fixMinutes));
+                        }
                         notes.add(new RedoNote(b.id(), b.start().toString(), WHEN.format(b.start().atZone(LA)), name(names, fixerId), name(names, originalId), b.client(),
                                 fixMinutes + " min, " + timeSource, recorded));
                         // A matching Redos entry is already counted from the Redos table; every other redo is counted here.
@@ -209,7 +217,7 @@ public class QualityRegisterService {
             summary.add(new SummaryRow(e.getKey(), e.getValue(), n, f, n == 0 ? 0 : Math.round(f * 1000.0 / n) / 10.0, r, c));
         }
         summary.sort((a, b) -> Integer.compare(b.bookings(), a.bookings()));
-        return new Register(window, SUMMARY_DAYS, summary, fixes, notes, redos);
+        return new Register(window, SUMMARY_DAYS, summary, fixes, notes, redos, toRecord);
     }
 
     private static String name(Map<Long, String> names, Long id) {

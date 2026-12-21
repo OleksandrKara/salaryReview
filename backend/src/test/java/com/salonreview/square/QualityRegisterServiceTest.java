@@ -146,4 +146,24 @@ class QualityRegisterServiceTest {
         assertThat(out.get().items().get(0).kind()).isEqualTo("FIX");
         assertThat(out.get().items().get(0).otherMaster()).isEqualTo("Tatiana Nazirova");
     }
+
+    @Test
+    @DisplayName("a redo by another master is queued for the Redos page only once her journal confirms more than an hour")
+    void redoToRecordNeedsReportedTime() {
+        jdbc.update("INSERT INTO fix_service_variation (business_id, square_variation_id, label, provider_id) VALUES (?, 'FIXLESYA', 'Free Fix: Lesya', ?)", b, lesya);
+        Instant day = Instant.now().minusSeconds(2 * 86400);
+        jdbc.update("INSERT INTO square_booking (business_id, square_booking_id, square_customer_id, status, start_at, seller_note, appointment_segments_json) VALUES (?, 'AR1', 'C1', 'ACCEPTED', ?, null, ?::jsonb)",
+                b, Timestamp.from(day), "[{\"teamMemberId\":\"TM-T\",\"durationMinutes\":120,\"serviceVariationId\":\"FIXLESYA\"}]");
+        assertThat(run().toRecord()).isEmpty(); // only an estimate so far
+        String blocks = "{\"blocks\":[{\"key\":\"AR1\",\"start\":\"" + day + "\",\"end\":\"" + day.plusSeconds(100 * 60) + "\",\"kind\":\"APPT\"}],\"removed\":[]}";
+        jdbc.update("INSERT INTO timecard_review (business_id, provider_id, work_date, mode, status, blocks_json) VALUES (?, ?, ?, 'DRAFT', 'WORKER_CONFIRMED', ?)",
+                b, tatiana, LocalDate.now(ZoneId.of("America/Los_Angeles")).minusDays(2), blocks);
+        var queued = run().toRecord();
+        assertThat(queued).hasSize(1);
+        assertThat(queued.get(0).originalId()).isEqualTo(lesya);
+        assertThat(queued.get(0).redoId()).isEqualTo(tatiana);
+        LocalDate d = day.atZone(ZoneId.of("America/Los_Angeles")).toLocalDate();
+        jdbc.update("INSERT INTO redo (original_provider_id, redo_provider_id, original_date, redo_date, amount, created_by) VALUES (?, ?, ?, ?, 99, 'auto:AR1')", lesya, tatiana, d.minusDays(5), d);
+        assertThat(run().toRecord()).isEmpty();
+    }
 }
