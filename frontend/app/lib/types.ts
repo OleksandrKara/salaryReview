@@ -1444,7 +1444,7 @@ export interface MyQualityItem { when: string; kind: 'FIX' | 'REDO'; client: str
 export interface MyQualityMonth { year: number; month: number; bookings: number; fixes: number; redos: number; fixesPer100: number; items: MyQualityItem[] }
 export interface MyQualityRetention { clientsSeen: number; newToProvider: number; returningToProvider: number; sameDayRebookRate: number | null; cohortSize: number; providerRetention: number | null; cohortMatured: boolean; windowDays: number }
 export interface MyQuality { month: MyQualityMonth; retention: MyQualityRetention | null }
-export interface WorkTimeKind { kind: string; n: number; avgMin: number; avgBookedMin: number; cleanN: number; cleanAvgMin: number | null }
+export interface WorkTimeKind { kind: string; n: number; avgMin: number; avgBookedMin: number; cleanN: number; cleanAvgMin: number | null; allInAvgMin: number | null; allInCleanAvgMin: number | null }
 export interface WorkTimeStats { manicure: WorkTimeKind | null; kinds: WorkTimeKind[]; days: number; procedures: number; avgProcedureMin: number | null; avgBookedMin: number | null; speedIndex: number | null; avgPrepMin: number | null; avgCleanupMin: number | null; paidHoursPerDay: number | null; appointmentShare: number | null }
 export interface WorkTimeMonth { year: number; month: number; stats: WorkTimeStats }
 export interface WorkTimeDay { date: string; prepMin: number; cleanupMin: number; paidMin: number; appointmentMin: number; appointments: number }

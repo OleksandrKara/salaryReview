@@ -94,5 +94,7 @@ class WorkTimeServiceTest {
         assertThat(s.manicure().avgMin()).isEqualTo(90.0);
         assertThat(s.manicure().cleanAvgMin()).isEqualTo(90.0);
         assertThat(m.last12().manicure().n()).isEqualTo(1);
+        // paid 145 min (10:00 to 12:25 clocked), one appointment worked 90 min: 55 min of overhead land on it
+        assertThat(s.manicure().allInAvgMin()).isEqualTo(145.0);
     }
 }

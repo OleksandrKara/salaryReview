@@ -1,10 +1,10 @@
 import Link from 'next/link';
 import { serverApi } from '../../lib/serverApi';
 import PageHeader from '../../components/PageHeader';
-import { t, tf, monthShort } from '../../lib/i18n';
+import { t, monthShort } from '../../lib/i18n';
 import { fmtMinutes, toneFor, toneText } from '../../lib/workTimeFormat';
 import type { WorkTimeStats } from '../../lib/types';
-import ManicureBars from '../../components/ManicureBars';
+import ServiceTimeTrend from '../../components/ServiceTimeTrend';
 import KindTable from '../../components/KindTable';
 
 type Win = 'month' | '45' | 'all';
@@ -22,7 +22,7 @@ export default async function WorkTimePage({ searchParams }: { searchParams: Pro
   const tabs: { key: Win; label: string }[] = [
     { key: 'month', label: t(lang, 'wtThisMonth') },
     { key: '45', label: t(lang, 'wtLast45') },
-    { key: 'all', label: t(lang, 'wtAllTime') },
+    { key: 'all', label: t(lang, 'wtLast12Short') },
   ];
 
   return (
@@ -49,8 +49,6 @@ export default async function WorkTimePage({ searchParams }: { searchParams: Pro
             const mani = s.manicure;
             const pedi = s.kinds.find((k) => k.kind === 'PEDICURE');
             const cur = p.months[p.months.length - 1];
-            const prevM = p.months[p.months.length - 2];
-            const delta = win === 'month' && cur?.stats.manicure && prevM?.stats.manicure ? Math.round(cur.stats.manicure.avgMin - prevM.stats.manicure.avgMin) : null;
             const tiles: { label: string; value: string; sub: string; cls: string }[] = [
               { label: t(lang, 'wtManicure'), value: mani ? fmtMinutes(mani.avgMin, hh, mm) : '-', sub: mani ? `${mani.n} ${t(lang, 'wtServices')}${mani.cleanAvgMin != null ? ` · ${t(lang, 'wtClean')} ${fmtMinutes(mani.cleanAvgMin, hh, mm)}` : ''}` : '', cls: 'text-zinc-900' },
               { label: t(lang, 'wtKind_PEDICURE'), value: pedi ? fmtMinutes(pedi.avgMin, hh, mm) : '-', sub: pedi ? `${pedi.n} ${t(lang, 'wtServices')}` : '', cls: 'text-zinc-900' },
@@ -76,13 +74,8 @@ export default async function WorkTimePage({ searchParams }: { searchParams: Pro
                 <div className="mt-4">
                   <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
                     <h3 className="text-xs font-medium uppercase tracking-wide text-zinc-500">{t(lang, 'wtTrend')}</h3>
-                    {delta != null && prevM && (
-                      <span className={`text-xs font-medium tabular-nums ${delta <= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
-                        {tf(lang, 'wtVsPrev', { d: `${delta > 0 ? '+' : ''}${delta}`, month: monthShort(lang, prevM.month - 1) })}
-                      </span>
-                    )}
                   </div>
-                  <ManicureBars months={p.months} language={lang} highlight={win === 'month' && cur ? { year: cur.year, month: cur.month } : undefined} />
+                  <ServiceTimeTrend months={p.months} language={lang} highlight={cur ? { year: cur.year, month: cur.month } : undefined} />
                 </div>
                 {s.kinds.length > 0 && (
                   <details className="mt-3">
