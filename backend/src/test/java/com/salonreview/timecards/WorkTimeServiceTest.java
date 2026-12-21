@@ -31,12 +31,20 @@ class WorkTimeServiceTest {
     @Autowired private CurrentBusinessContext ctx;
 
     @Test
-    @DisplayName("only a plain gel-overlay manicure or pedicure counts as a procedure")
+    @DisplayName("the main service gives the kind, add-ons are counted, two main services or four hands are skipped")
     void classifies() {
-        assertThat(WorkTimeService.classify("Russian Gel-Overlay Manicure;Chrome")).isEqualTo("mani");
-        assertThat(WorkTimeService.classify("Russian Gel-Overlay Pedicure")).isEqualTo("pedi");
+        assertThat(WorkTimeService.classify("Russian Gel-Overlay Manicure;Chrome or cat eye effect;Design").kind()).isEqualTo("MANICURE");
+        assertThat(WorkTimeService.classify("Russian Gel-Overlay Manicure;Chrome or cat eye effect;Design").addOns()).isEqualTo(2);
+        assertThat(WorkTimeService.classify("Russian Gel-Overlay Manicure").addOns()).isZero();
+        assertThat(WorkTimeService.classify("Regular Pedicure Gel-Overlay (Dry)").kind()).isEqualTo("PEDICURE");
+        assertThat(WorkTimeService.classify("Manicure (No Polish)").kind()).isEqualTo("MANICURE_NO_POLISH");
+        assertThat(WorkTimeService.classify("European Express Manicure").kind()).isEqualTo("EXPRESS");
+        assertThat(WorkTimeService.classify("Japanese manicure Deluxe (with massage & spa hand care)").kind()).isEqualTo("JAPANESE");
+        assertThat(WorkTimeService.classify("Gel Nail Extension;Design").kind()).isEqualTo("EXTENSION");
+        assertThat(WorkTimeService.classify("Men’s Regular Manicure (No Polish)").kind()).isEqualTo("MENS_MANICURE");
         assertThat(WorkTimeService.classify("Russian Gel-Overlay Manicure;Russian Gel-Overlay Pedicure")).isNull();
-        assertThat(WorkTimeService.classify("Gel Extension Manicure Gel-Overlay")).isNull();
+        assertThat(WorkTimeService.classify("4 Hands - Manicure")).isNull();
+        assertThat(WorkTimeService.classify("Cancelation Policy")).isNull();
         assertThat(WorkTimeService.classify(null)).isNull();
     }
 
@@ -82,5 +90,9 @@ class WorkTimeServiceTest {
         assertThat(s.speedIndex()).isEqualTo(0.75);
         assertThat(s.avgProcedureMin()).isEqualTo(90.0);
         assertThat(s.procedures()).isEqualTo(1);
+        assertThat(s.manicure().n()).isEqualTo(1);
+        assertThat(s.manicure().avgMin()).isEqualTo(90.0);
+        assertThat(s.manicure().cleanAvgMin()).isEqualTo(90.0);
+        assertThat(m.last12().manicure().n()).isEqualTo(1);
     }
 }

@@ -12,6 +12,7 @@ import PageHeader from '../components/PageHeader';
 import { SyncBadge } from '../components/SyncBadge';
 import { InfoTip } from '../components/InfoTip';
 import MyIntake from '../admin/intake/MyIntake';
+import { fmtMinutes } from '../lib/workTimeFormat';
 
 const usd = (n: number) =>
   n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
@@ -41,6 +42,7 @@ export default async function MyReportPage({
     const lang = principal.preferredLanguage;
     const prev = shift(curYear, curMonth, -1);
     const next = shift(curYear, curMonth, 1);
+    const workTime = await serverApi.getMyWorkTime(curYear, curMonth).catch(() => null);
     return (
       <main className="mx-auto max-w-3xl p-4 sm:p-8 lg:max-w-5xl">
         <PageHeader title={t(lang, 'navMyPay')} role={principal.role} language={lang}
@@ -50,6 +52,21 @@ export default async function MyReportPage({
         </div>
         <MyIntake language={lang} />
         <MyPay language={lang ?? 'EN'} year={curYear} month={curMonth} />
+        {workTime?.stats?.manicure && (
+          <Link href="/me/work-time" prefetch={false} className="mt-6 flex items-center justify-between gap-4 rounded-2xl bg-white p-4 ring-1 ring-zinc-200 hover:ring-zinc-300">
+            <div>
+              <div className="text-sm font-medium text-zinc-500">{t(lang, 'wtAvgManicureCard')}</div>
+              <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                <span className="text-2xl font-semibold tabular-nums text-zinc-900">{fmtMinutes(workTime.stats.manicure.avgMin, t(lang, 'wtHours'), t(lang, 'wtMin'))}</span>
+                <span className="text-xs text-zinc-500">{t(lang, 'wtThisMonthShort')}</span>
+                {workTime.last12?.manicure && (
+                  <span className="text-sm text-zinc-700">{t(lang, 'wtLast12')}: <b className="tabular-nums">{fmtMinutes(workTime.last12.manicure.avgMin, t(lang, 'wtHours'), t(lang, 'wtMin'))}</b></span>
+                )}
+              </div>
+            </div>
+            <span className="text-sm text-zinc-500">{t(lang, 'wtOpenSpeed')} →</span>
+          </Link>
+        )}
       </main>
     );
   }

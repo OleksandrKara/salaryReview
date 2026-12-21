@@ -3,6 +3,8 @@ import MonthNav from '../../components/MonthNav';
 import PageHeader from '../../components/PageHeader';
 import { t, tf, monthName, monthShort } from '../../lib/i18n';
 import { fmtMinutes, toneBar, toneFor, toneText } from '../../lib/workTimeFormat';
+import ManicureBars from '../../components/ManicureBars';
+import KindTable from '../../components/KindTable';
 
 function shift(year: number, month: number, by: number) {
   const idx = (month - 1) + by;
@@ -41,19 +43,29 @@ export default async function MyWorkTimePage({ searchParams }: { searchParams: P
           ) : (
             <div className="flex flex-col gap-4">
               <section className="rounded-2xl bg-white p-5 ring-1 ring-zinc-200">
-                <h3 className="text-sm font-medium text-zinc-500">{t(lang, 'wtSpeedTitle')}</h3>
-                {s.speedIndex != null ? (
+                <h3 className="text-sm font-medium text-zinc-500">{t(lang, 'wtAvgManicureCard')}</h3>
+                {s.manicure ? (
                   <>
-                    <div className="mt-2 flex items-baseline gap-3">
-                      <span className="text-5xl font-semibold tabular-nums text-zinc-900">{s.speedIndex.toFixed(2)}</span>
-                      <span className="text-sm text-zinc-500">{t(lang, 'wtSpeedIdx')}</span>
+                    <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                      <span className="text-5xl font-semibold tabular-nums text-zinc-900">{fmtMinutes(s.manicure.avgMin, hh, mm)}</span>
+                      <span className="text-sm text-zinc-500">{s.manicure.n} {t(lang, 'wtServices')}</span>
                     </div>
-                    <p className="mt-2 text-sm text-zinc-800">{tf(lang, 'wtSpeedLine', { actual: fmtMinutes(s.avgProcedureMin, hh, mm), booked: fmtMinutes(s.avgBookedMin, hh, mm) })}</p>
-                    <p className="mt-1 text-xs text-zinc-500">{tf(lang, 'wtSpeedHint', { n: s.procedures })}</p>
+                    {s.manicure.cleanAvgMin != null && (
+                      <p className="mt-1 text-sm text-zinc-700">{t(lang, 'wtClean')}: <b className="tabular-nums">{fmtMinutes(s.manicure.cleanAvgMin, hh, mm)}</b></p>
+                    )}
+                    {w.last12?.manicure && (
+                      <p className="mt-1 text-sm text-zinc-700">{t(lang, 'wtLast12')}: <b className="tabular-nums">{fmtMinutes(w.last12.manicure.avgMin, hh, mm)}</b></p>
+                    )}
+                    <p className="mt-2 text-xs text-zinc-500">{t(lang, 'wtManicureHint')}</p>
                   </>
                 ) : (
                   <p className="mt-2 text-sm text-zinc-500">{t(lang, 'wtNoData')}</p>
                 )}
+              </section>
+
+              <section className="rounded-2xl bg-white p-5 ring-1 ring-zinc-200">
+                <h3 className="mb-3 text-sm font-medium text-zinc-500">{t(lang, 'wtTrend')}</h3>
+                <ManicureBars months={w.history} language={lang} highlight={{ year, month }} />
               </section>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -92,6 +104,20 @@ export default async function MyWorkTimePage({ searchParams }: { searchParams: P
             </div>
           )}
 
+          {s && s.kinds.length > 0 && (
+            <section className="mt-8">
+              <h2 className="mb-3 text-sm font-semibold text-zinc-800">{t(lang, 'wtByService')}: {monthName(lang, month - 1)}</h2>
+              <div className="rounded-xl bg-white p-3 ring-1 ring-zinc-200"><KindTable kinds={s.kinds} language={lang} /></div>
+            </section>
+          )}
+          {w.last12 && w.last12.kinds.length > 0 && (
+            <section className="mt-8">
+              <h2 className="mb-3 text-sm font-semibold text-zinc-800">{t(lang, 'wtByService')}: {t(lang, 'wtLast12')}</h2>
+              <div className="rounded-xl bg-white p-3 ring-1 ring-zinc-200"><KindTable kinds={w.last12.kinds} language={lang} /></div>
+              <p className="mt-2 text-xs text-zinc-500">{t(lang, 'wtBookedNote')}</p>
+            </section>
+          )}
+
           <section className="mt-8">
             <h2 className="mb-3 text-sm font-semibold text-zinc-800">{t(lang, 'wtMonths')}</h2>
             <div className="overflow-x-auto rounded-xl bg-white ring-1 ring-zinc-200">
@@ -99,7 +125,7 @@ export default async function MyWorkTimePage({ searchParams }: { searchParams: P
                 <thead className="text-xs uppercase tracking-wide text-zinc-500">
                   <tr>
                     <th className="px-3 py-2 text-left font-medium" />
-                    <th className="px-3 py-2 text-right font-medium">{t(lang, 'wtSpeedIdx')}</th>
+                    <th className="px-3 py-2 text-right font-medium">{t(lang, 'wtManicure')}</th>
                     <th className="px-3 py-2 text-right font-medium">{t(lang, 'wtPrep')}</th>
                     <th className="px-3 py-2 text-right font-medium">{t(lang, 'wtCleanup')}</th>
                   </tr>
@@ -108,7 +134,7 @@ export default async function MyWorkTimePage({ searchParams }: { searchParams: P
                   {[...w.history].reverse().map((m) => (
                     <tr key={`${m.year}-${m.month}`}>
                       <td className="px-3 py-2 text-zinc-700">{monthShort(lang, m.month - 1)} {m.year}</td>
-                      <td className="px-3 py-2 text-right">{m.stats.speedIndex == null ? '-' : m.stats.speedIndex.toFixed(2)}</td>
+                      <td className="px-3 py-2 text-right">{m.stats.manicure ? fmtMinutes(m.stats.manicure.avgMin, hh, mm) : '-'}</td>
                       <td className={`px-3 py-2 text-right ${toneText[toneFor(m.stats.avgPrepMin, w.prepTarget)]}`}>{m.stats.avgPrepMin == null ? '-' : Math.round(m.stats.avgPrepMin)}</td>
                       <td className={`px-3 py-2 text-right ${toneText[toneFor(m.stats.avgCleanupMin, w.cleanupTarget)]}`}>{m.stats.avgCleanupMin == null ? '-' : Math.round(m.stats.avgCleanupMin)}</td>
                     </tr>
