@@ -4,6 +4,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type {
   MyQuality,
+  Growth,
   MyWorkTime,
   WorkTimeOverview,
   QualityRegister,
@@ -228,6 +229,10 @@ export const serverApi = {
     serverFetch<MyWorkTime>(`/api/settlements/me/work-time?year=${year}&month=${month}`),
 
   getWorkTimeOverview: () => serverFetch<WorkTimeOverview>(`/api/quality/work-time`),
+
+  getMyGrowth: () => serverFetch<Growth>(`/api/settlements/me/growth`),
+
+  getGrowthOverview: () => serverFetch<Growth[]>(`/api/quality/growth`),
 
   getMyQuality: (year: number, month: number) =>
     serverFetch<MyQuality>(`/api/settlements/me/quality?year=${year}&month=${month}`),

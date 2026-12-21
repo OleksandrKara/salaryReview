@@ -93,6 +93,17 @@ public class QualityRegisterService {
                 row == null ? 0 : row.redos() + row.redoCandidates(), row == null ? 0 : row.fixesPer100(), items);
     }
 
+    /** One master over the last {@code days} days: her bookings, the fixes of her work and her redos. */
+    public record WindowCounts(int bookings, int fixes, int redos) {}
+
+    public WindowCounts windowCounts(long providerId, int days) {
+        Instant now = Instant.now();
+        Instant from = now.minusSeconds(days * 86400L);
+        Register reg = build(days, from, now.plusSeconds(86400), from, now.plusSeconds(86400), LocalDate.now(LA).minusDays(days), LocalDate.now(LA).plusDays(1));
+        SummaryRow row = reg.summary().stream().filter(r -> r.providerId().equals(providerId)).findFirst().orElse(null);
+        return row == null ? new WindowCounts(0, 0, 0) : new WindowCounts(row.bookings(), row.fixesOfOwnWork(), row.redos() + row.redoCandidates());
+    }
+
     private Register build(int window, Instant fromI, Instant toI, Instant summaryFromI, Instant summaryToI, LocalDate redoFrom, LocalDate redoTo) {
         long businessId = businessContext.id();
         Timestamp from = Timestamp.from(fromI);

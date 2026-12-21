@@ -1451,6 +1451,10 @@ export interface WorkTimeDay { date: string; prepMin: number; cleanupMin: number
 export interface MyWorkTime { w2: boolean; year: number; month: number; stats: WorkTimeStats | null; last12: WorkTimeStats | null; history: WorkTimeMonth[]; days: WorkTimeDay[]; prepTarget: number; cleanupTarget: number }
 export interface WorkTimeProvider { providerId: number; name: string; thisMonth: WorkTimeStats; last45: WorkTimeStats; allTime: WorkTimeStats; months: WorkTimeMonth[] }
 export interface WorkTimeOverview { prepTarget: number; cleanupTarget: number; providers: WorkTimeProvider[] }
+export interface GrowthReq { key: 'PACE' | 'FIXES' | 'REDOS' | 'PREP' | 'CLEANUP'; actual: number | null; limit: number; met: boolean | null }
+export interface GrowthLevel { n: number; rate: number; bonusOver: number | null; bonusPer: number | null; requirements: GrowthReq[]; eligible: boolean; unknown: boolean; monthlyEstimate: number }
+export interface GrowthMetrics { paceMin: number | null; paceN: number; prepMin: number | null; cleanupMin: number | null; days: number; fixesPer100: number | null; redos: number; bookings: number; hoursPerMonth: number; windowDays: number }
+export interface Growth { providerId: number; name: string; level: number | null; status: 'UP' | 'DOWN' | 'OK' | 'NO_DATA' | 'NO_LEVEL'; qualifiesFor: number | null; failing: string[]; metrics: GrowthMetrics; levels: GrowthLevel[] }
 export interface QualityRedoRow { id: number; originalMaster: string; redoMaster: string; originalDate: string; redoDate: string; amount: number; service: string | null }
 export interface QualityRegister { days: number; summaryDays: number; summary: QualitySummaryRow[]; fixes: QualityFixRow[]; redoNotes: QualityRedoNote[]; redos: QualityRedoRow[] }
 
