@@ -48,13 +48,13 @@ export default async function MyGrowthPage() {
           <p className="text-lg font-medium text-zinc-900">{t(lang, 'grNoLevel')}</p>
         )}
         <p className={`mt-3 rounded-lg px-3 py-2 text-sm ring-1 ${banner.cls}`}>{banner.text}</p>
-        <p className="mt-2 text-xs text-zinc-500">{tf(lang, 'grPeriod', { d: g.metrics.windowDays })}</p>
+        <p className="mt-2 text-xs text-zinc-600">{tf(lang, 'grPeriod', { d: g.metrics.windowDays })}</p>
       </section>
 
       {focus ? (
         <section className="mt-8">
           <h2 className="mb-3 text-sm font-semibold text-zinc-800">{tf(lang, 'grNextTitle', { n: focus.n })}</h2>
-          <GrowthChecklist level={focus} language={lang} />
+          <GrowthChecklist level={focus} metrics={g.metrics} language={lang} />
         </section>
       ) : cur && g.level === 5 ? (
         <p className="mt-6 text-sm text-zinc-700">{t(lang, 'grMaxLevel')}</p>
@@ -63,7 +63,7 @@ export default async function MyGrowthPage() {
       {cur && g.status !== 'UP' && (
         <section className="mt-8">
           <h2 className="mb-3 text-sm font-semibold text-zinc-800">{tf(lang, 'grYourTitle', { n: cur.n })}</h2>
-          <GrowthChecklist level={cur} language={lang} />
+          <GrowthChecklist level={cur} metrics={g.metrics} language={lang} />
         </section>
       )}
 
