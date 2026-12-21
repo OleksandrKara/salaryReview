@@ -1,7 +1,9 @@
 import Link from 'next/link';
 import { serverApi } from '../../lib/serverApi';
 import PageHeader from '../../components/PageHeader';
-import { t, monthShort } from '../../lib/i18n';
+import { t, tf, monthShort } from '../../lib/i18n';
+import LevelPicker from './LevelPicker';
+import type { Growth } from '../../lib/types';
 import { fmtMinutes, toneFor, toneText } from '../../lib/workTimeFormat';
 import type { WorkTimeStats } from '../../lib/types';
 import ServiceTimeTrend from '../../components/ServiceTimeTrend';
@@ -15,7 +17,8 @@ export default async function WorkTimePage({ searchParams }: { searchParams: Pro
   const win: Win = sp.w === '45' || sp.w === 'all' ? sp.w : 'month';
   const me = await serverApi.getMe();
   const lang = me.preferredLanguage;
-  const o = await serverApi.getWorkTimeOverview();
+  const [o, growth] = await Promise.all([serverApi.getWorkTimeOverview(), serverApi.getGrowthOverview().catch(() => [] as Growth[])]);
+  const growthBy = new Map(growth.map((g) => [g.providerId, g]));
   const hh = t(lang, 'wtHours');
   const mm = t(lang, 'wtMin');
   const pick = (p: (typeof o.providers)[number]): WorkTimeStats => (win === 'month' ? p.thisMonth : win === '45' ? p.last45 : p.allTime);
@@ -30,6 +33,7 @@ export default async function WorkTimePage({ searchParams }: { searchParams: Pro
       <PageHeader title={t(lang, 'wtTitle')} role={me.role} language={lang} activeBusinessId={me.activeBusinessId} businesses={me.businesses} />
       <p className="mb-5 max-w-3xl text-sm text-zinc-600">{t(lang, 'wtOverviewIntro')}</p>
 
+      <p className="mb-4 max-w-3xl text-xs text-zinc-500">{t(lang, 'grOwnerNote')}</p>
       <nav className="mb-6 inline-flex rounded-full bg-zinc-100 p-1 text-sm" aria-label="period">
         {tabs.map((tab) => (
           <Link key={tab.key} prefetch={false} href={`/admin/work-time?w=${tab.key}`}
@@ -49,6 +53,13 @@ export default async function WorkTimePage({ searchParams }: { searchParams: Pro
             const mani = s.manicure;
             const pedi = s.kinds.find((k) => k.kind === 'PEDICURE');
             const cur = p.months[p.months.length - 1];
+            const gr = growthBy.get(p.providerId);
+            const badge = !gr ? null
+              : gr.status === 'UP' ? { cls: 'bg-emerald-100 text-emerald-800', text: tf(lang, 'grBadgeUp', { n: (gr.level ?? 0) + 1 }) }
+              : gr.status === 'DOWN' ? { cls: 'bg-amber-100 text-amber-900', text: tf(lang, 'grBadgeDown', { what: gr.failing.map((k) => t(lang, `grReq_${k}` as Parameters<typeof t>[1])).join(', ') }) }
+              : gr.status === 'OK' ? { cls: 'bg-zinc-100 text-zinc-700', text: t(lang, 'grBadgeOk') }
+              : gr.status === 'NO_DATA' ? { cls: 'bg-zinc-100 text-zinc-500', text: t(lang, 'grBadgeNoData') }
+              : gr.qualifiesFor != null ? { cls: 'bg-zinc-100 text-zinc-700', text: tf(lang, 'grBadgeMatches', { n: gr.qualifiesFor }) } : null;
             const tiles: { label: string; value: string; sub: string; cls: string }[] = [
               { label: t(lang, 'wtManicure'), value: mani ? fmtMinutes(mani.avgMin, hh, mm) : '-', sub: mani ? `${mani.n} ${t(lang, 'wtServices')}${mani.cleanAvgMin != null ? ` · ${t(lang, 'wtClean')} ${fmtMinutes(mani.cleanAvgMin, hh, mm)}` : ''}` : '', cls: 'text-zinc-900' },
               { label: t(lang, 'wtKind_PEDICURE'), value: pedi ? fmtMinutes(pedi.avgMin, hh, mm) : '-', sub: pedi ? `${pedi.n} ${t(lang, 'wtServices')}` : '', cls: 'text-zinc-900' },
@@ -62,6 +73,13 @@ export default async function WorkTimePage({ searchParams }: { searchParams: Pro
                   <h2 className="text-base font-semibold text-zinc-900">{p.name}</h2>
                   <span className="text-xs text-zinc-500">{s.days} {t(lang, 'wtDays').toLowerCase()}</span>
                 </div>
+                {gr && (
+                  <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+                    {badge && <span className={`rounded-full px-3 py-1 text-xs font-medium ${badge.cls}`}>{badge.text}</span>}
+                    {me.role === 'OWNER' && <LevelPicker providerId={p.providerId} level={gr.level} language={lang} />}
+                    {me.role !== 'OWNER' && gr.level != null && <span className="text-sm text-zinc-600">{tf(lang, 'grLevel', { n: gr.level })}</span>}
+                  </div>
+                )}
                 <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
                   {tiles.map((x) => (
                     <div key={x.label} className="rounded-xl bg-zinc-50 p-3">
