@@ -1,6 +1,7 @@
 import { serverApi } from '../../lib/serverApi';
 import PageHeader from '../../components/PageHeader';
 import GrowthChecklist from '../../components/GrowthChecklist';
+import LevelLadder from '../../components/LevelLadder';
 import { t, tf } from '../../lib/i18n';
 
 const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
@@ -78,6 +79,11 @@ export default async function MyGrowthPage() {
           </ul>
         </section>
       )}
+
+      <section className="mt-8">
+        <h2 className="mb-3 text-sm font-semibold text-zinc-800">{t(lang, 'grLadderTitle')}</h2>
+        <LevelLadder levels={g.levels} current={g.level} language={lang} />
+      </section>
 
       <section className="mt-8">
         <h2 className="mb-3 text-sm font-semibold text-zinc-800">{t(lang, 'grMoneyTitle')}</h2>

@@ -1,4 +1,4 @@
-import { fmtReq, progress } from '../lib/growthFormat';
+import { fmtReq, gapText, progress } from '../lib/growthFormat';
 import { t, tf } from '../lib/i18n';
 import type { GrowthLevel, Language } from '../lib/types';
 
@@ -21,6 +21,7 @@ export default function GrowthChecklist({ level, language = null }: { level: Gro
               <span className={`text-xl font-semibold tabular-nums ${text}`}>{r.actual == null ? t(language, 'grNeedData') : fmtReq(r.key, r.actual, h, m)}</span>
               {r.met != null && <span className={`text-sm ${text}`} aria-hidden>{r.met ? '✓' : '✗'}</span>}
             </div>
+            {r.met === false && r.actual != null && <p className="mt-1 text-xs font-medium text-rose-700">{gapText(r, language)}</p>}
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-100" role="presentation">
               <div className={`h-full rounded-full ${tone}`} style={{ width: `${progress(r)}%` }} />
             </div>
