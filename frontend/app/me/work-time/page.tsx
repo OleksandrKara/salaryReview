@@ -3,7 +3,7 @@ import MonthNav from '../../components/MonthNav';
 import PageHeader from '../../components/PageHeader';
 import { t, tf, monthName, monthShort } from '../../lib/i18n';
 import { fmtMinutes, toneBar, toneFor, toneText } from '../../lib/workTimeFormat';
-import ManicureBars from '../../components/ManicureBars';
+import ServiceTimeTrend from '../../components/ServiceTimeTrend';
 import KindTable from '../../components/KindTable';
 
 function shift(year: number, month: number, by: number) {
@@ -65,7 +65,7 @@ export default async function MyWorkTimePage({ searchParams }: { searchParams: P
 
               <section className="rounded-2xl bg-white p-5 ring-1 ring-zinc-200">
                 <h3 className="mb-3 text-sm font-medium text-zinc-500">{t(lang, 'wtTrend')}</h3>
-                <ManicureBars months={w.history} language={lang} highlight={{ year, month }} />
+                <ServiceTimeTrend months={w.history} language={lang} highlight={{ year, month }} />
               </section>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

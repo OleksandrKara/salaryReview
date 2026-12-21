@@ -36,10 +36,10 @@ public class WorkTimeService {
     public record Day(LocalDate date, int prepMin, int cleanupMin, int paidMin, int appointmentMin, int appointments) {}
 
     /** One finished manicure or pedicure: checkout minus start, against the booked minutes. */
-    public record Procedure(LocalDate date, String kind, int actualMin, int bookedMin, int addOns) {}
+    public record Procedure(LocalDate date, String kind, int actualMin, int bookedMin, int addOns, int dayWorkMin, int dayAppointments) {}
 
     /** One kind of service in a period: how many, the average real minutes, and the average without any add-ons (design, removal, chrome...). */
-    public record KindStat(String kind, int n, double avgMin, double avgBookedMin, int cleanN, Double cleanAvgMin) {}
+    public record KindStat(String kind, int n, double avgMin, double avgBookedMin, int cleanN, Double cleanAvgMin, Double allInAvgMin, Double allInCleanAvgMin) {}
 
     public record Stats(int days, int procedures, Double avgProcedureMin, Double avgBookedMin, Double speedIndex, Double avgPrepMin, Double avgCleanupMin,
                         Double paidHoursPerDay, Double appointmentShare, KindStat manicure, List<KindStat> kinds) {}
@@ -63,39 +63,48 @@ public class WorkTimeService {
     public Mine mine(long providerId, int year, int month) {
         boolean w2 = isW2(providerId);
         if (!w2) return new Mine(false, year, month, null, null, List.of(), List.of(), PREP_TARGET_MIN, CLEANUP_TARGET_MIN);
-        LocalDate since = YearMonth.of(year, month).minusMonths(11).atDay(1);
+        LocalDate since = YearMonth.of(year, month).minusMonths(MAX_MONTHS - 1).atDay(1);
         List<Day> days = loadDays(providerId, since);
         List<Procedure> procs = loadProcedures(providerId, since);
         YearMonth ym = YearMonth.of(year, month);
-        List<MonthStats> history = new ArrayList<>();
-        for (int i = 11; i >= 0; i--) {
-            YearMonth m = ym.minusMonths(i);
-            history.add(new MonthStats(m.getYear(), m.getMonthValue(), stats(days, procs, m.atDay(1), m.plusMonths(1).atDay(1))));
-        }
+        List<MonthStats> history = monthsFor(days, procs, ym);
         List<Day> thisMonth = days.stream().filter(d -> YearMonth.from(d.date()).equals(ym)).sorted(Comparator.comparing(Day::date).reversed()).toList();
-        return new Mine(true, year, month, history.get(history.size() - 1).stats(), stats(days, procs, since, ym.plusMonths(1).atDay(1)), history, thisMonth, PREP_TARGET_MIN, CLEANUP_TARGET_MIN);
+        return new Mine(true, year, month, history.get(history.size() - 1).stats(), stats(days, procs, ym.minusMonths(11).atDay(1), ym.plusMonths(1).atDay(1)), history, thisMonth, PREP_TARGET_MIN, CLEANUP_TARGET_MIN);
     }
 
     public Overview overview() {
         long businessId = businessContext.id();
         LocalDate today = LocalDate.now(LA);
         YearMonth now = YearMonth.from(today);
-        LocalDate since = now.minusMonths(11).atDay(1);
+        LocalDate since = now.minusMonths(MAX_MONTHS - 1).atDay(1);
         List<ProviderRow> rows = new ArrayList<>();
         List<Map<String, Object>> w2 = jdbc.queryForList("SELECT id, display_name FROM providers WHERE business_id = ? AND worker_type = 'W2' ORDER BY display_name", businessId);
         for (Map<String, Object> p : w2) {
             long id = ((Number) p.get("id")).longValue();
             List<Day> days = loadDays(id, since);
             List<Procedure> procs = loadProcedures(id, since);
-            List<MonthStats> months = new ArrayList<>();
-            for (int i = 11; i >= 0; i--) {
-                YearMonth m = now.minusMonths(i);
-                months.add(new MonthStats(m.getYear(), m.getMonthValue(), stats(days, procs, m.atDay(1), m.plusMonths(1).atDay(1))));
-            }
+            List<MonthStats> months = monthsFor(days, procs, now);
             rows.add(new ProviderRow(id, (String) p.get("display_name"), months.get(months.size() - 1).stats(),
-                    stats(days, procs, today.minusDays(44), today.plusDays(1)), stats(days, procs, since, today.plusDays(1)), months));
+                    stats(days, procs, today.minusDays(44), today.plusDays(1)), stats(days, procs, now.minusMonths(11).atDay(1), today.plusDays(1)), months));
         }
         return new Overview(PREP_TARGET_MIN, CLEANUP_TARGET_MIN, rows);
+    }
+
+    static final int MAX_MONTHS = 36;
+
+    /** Every month from the first one with data up to {@code last} (at most 36), so a chart can show the whole paid history. */
+    static List<MonthStats> monthsFor(List<Day> days, List<Procedure> procs, YearMonth last) {
+        YearMonth first = last;
+        for (Day d : days) if (YearMonth.from(d.date()).isBefore(first)) first = YearMonth.from(d.date());
+        for (Procedure p : procs) if (YearMonth.from(p.date()).isBefore(first)) first = YearMonth.from(p.date());
+        if (first.isBefore(last.minusMonths(MAX_MONTHS - 1))) first = last.minusMonths(MAX_MONTHS - 1);
+        // at least 12 months so a young history still draws a calm chart
+        if (first.isAfter(last.minusMonths(11))) first = last.minusMonths(11);
+        List<MonthStats> out = new ArrayList<>();
+        for (YearMonth m = first; !m.isAfter(last); m = m.plusMonths(1)) {
+            out.add(new MonthStats(m.getYear(), m.getMonthValue(), stats(days, procs, m.atDay(1), m.plusMonths(1).atDay(1))));
+        }
+        return out;
     }
 
     private boolean isW2(long providerId) {
@@ -107,7 +116,9 @@ public class WorkTimeService {
         List<Day> d = days.stream().filter(x -> !x.date().isBefore(from) && x.date().isBefore(toExclusive)).toList();
         List<Procedure> inRange = procs.stream().filter(x -> !x.date().isBefore(from) && x.date().isBefore(toExclusive)).toList();
         List<Procedure> p = inRange.stream().filter(x -> x.kind().equals("MANICURE") || x.kind().equals("PEDICURE")).toList();
-        List<KindStat> kinds = kindStats(inRange);
+        java.util.Map<LocalDate, Integer> paidByDay = new HashMap<>();
+        for (Day x : d) paidByDay.put(x.date(), x.paidMin());
+        List<KindStat> kinds = kindStats(inRange, paidByDay);
         KindStat manicure = kinds.stream().filter(k -> k.kind().equals("MANICURE")).findFirst().orElse(null);
         Double avgProc = p.isEmpty() ? null : round1(p.stream().mapToInt(Procedure::actualMin).average().orElse(0));
         Double avgBooked = p.isEmpty() ? null : round1(p.stream().mapToInt(Procedure::bookedMin).average().orElse(0));
@@ -120,7 +131,14 @@ public class WorkTimeService {
         return new Stats(d.size(), p.size(), avgProc, avgBooked, index, prep, cleanup, hours, share, manicure, kinds);
     }
 
-    static List<KindStat> kindStats(List<Procedure> procs) {
+    /** Minutes of the procedure plus its share of the day's paid time that went to nothing else: before the first client, after the last, and the gaps. Null when the day has no timecard. */
+    static Double allIn(Procedure p, Map<LocalDate, Integer> paidByDay) {
+        Integer paid = paidByDay.get(p.date());
+        if (paid == null || p.dayAppointments() <= 0) return null;
+        return p.actualMin() + Math.max(0, paid - p.dayWorkMin()) / (double) p.dayAppointments();
+    }
+
+    static List<KindStat> kindStats(List<Procedure> procs, Map<LocalDate, Integer> paidByDay) {
         Map<String, List<Procedure>> by = new java.util.LinkedHashMap<>();
         for (String k : KINDS) by.put(k, new ArrayList<>());
         for (Procedure x : procs) by.computeIfAbsent(x.kind(), k -> new ArrayList<>()).add(x);
@@ -131,9 +149,20 @@ public class WorkTimeService {
             List<Procedure> clean = l.stream().filter(x -> x.addOns() == 0).toList();
             out.add(new KindStat(e.getKey(), l.size(), round1(l.stream().mapToInt(Procedure::actualMin).average().orElse(0)),
                     round1(l.stream().mapToInt(Procedure::bookedMin).average().orElse(0)), clean.size(),
-                    clean.isEmpty() ? null : round1(clean.stream().mapToInt(Procedure::actualMin).average().orElse(0))));
+                    clean.isEmpty() ? null : round1(clean.stream().mapToInt(Procedure::actualMin).average().orElse(0)),
+                    avgAllIn(l, paidByDay), avgAllIn(clean, paidByDay)));
         }
         return out;
+    }
+
+    private static Double avgAllIn(List<Procedure> l, Map<LocalDate, Integer> paidByDay) {
+        double sum = 0;
+        int n = 0;
+        for (Procedure p : l) {
+            Double a = allIn(p, paidByDay);
+            if (a != null) { sum += a; n++; }
+        }
+        return n == 0 ? null : round1(sum / n);
     }
 
     private static double round1(double v) {
@@ -200,22 +229,38 @@ public class WorkTimeService {
                 (rs, i) -> new Row(rs.getString(1), rs.getTimestamp(2).toInstant(), rs.getInt(3), rs.getInt(4),
                         rs.getTimestamp(5) == null ? null : rs.getTimestamp(5).toInstant(), rs.getString(6)),
                 providerId, businessId(), java.sql.Date.valueOf(since));
-        List<Procedure> out = new ArrayList<>();
+        // Per appointment: the real minutes when a checkout tells them, otherwise the booked ones; summed per day for the overhead share.
+        record Timed(Row row, int minutes, Classified cl) {}
+        Map<LocalDate, List<Timed>> byDay = new java.util.LinkedHashMap<>();
         for (int i = 0; i < rows.size(); i++) {
             Row r = rows.get(i);
-            if (r.closed() == null || r.members() > 1 || r.dur() <= 0) continue;
-            Classified cl = classify(r.lines());
-            if (cl == null) continue;
+            if (r.dur() <= 0) continue;
             LocalDate day = r.start().atZone(LA).toLocalDate();
-            Instant next = null;
-            for (int j = i + 1; j < rows.size(); j++) {
-                if (rows.get(j).start().atZone(LA).toLocalDate().equals(day)) { next = rows.get(j).start(); break; }
-                if (rows.get(j).start().atZone(LA).toLocalDate().isAfter(day)) break;
+            int minutes = r.dur();
+            Classified cl = null;
+            if (r.closed() != null && r.members() <= 1) {
+                Instant next = null;
+                for (int j = i + 1; j < rows.size(); j++) {
+                    LocalDate dj = rows.get(j).start().atZone(LA).toLocalDate();
+                    if (dj.equals(day)) { next = rows.get(j).start(); break; }
+                    if (dj.isAfter(day)) break;
+                }
+                long mins = Duration.between(r.start(), r.closed()).toMinutes();
+                boolean ok = !(next != null && r.closed().isAfter(next.plusSeconds(20 * 60L))) && mins >= 25 && mins <= 300;
+                if (ok) {
+                    minutes = (int) mins;
+                    cl = classify(r.lines());
+                }
             }
-            long mins = Duration.between(r.start(), r.closed()).toMinutes();
-            if (next != null && r.closed().isAfter(next.plusSeconds(20 * 60L))) continue;
-            if (mins < 25 || mins > 300) continue;
-            out.add(new Procedure(day, cl.kind(), (int) mins, r.dur(), cl.addOns()));
+            byDay.computeIfAbsent(day, k -> new ArrayList<>()).add(new Timed(r, minutes, cl));
+        }
+        List<Procedure> out = new ArrayList<>();
+        for (Map.Entry<LocalDate, List<Timed>> e : byDay.entrySet()) {
+            int work = e.getValue().stream().mapToInt(Timed::minutes).sum();
+            for (Timed t : e.getValue()) {
+                if (t.cl() == null) continue;
+                out.add(new Procedure(e.getKey(), t.cl().kind(), t.minutes(), t.row().dur(), t.cl().addOns(), work, e.getValue().size()));
+            }
         }
         return out;
     }
