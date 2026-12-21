@@ -1438,8 +1438,12 @@ export interface Redo {
 }
 
 export interface QualitySummaryRow { providerId: number; name: string; bookings: number; fixesOfOwnWork: number; fixesPer100: number; redos: number; redoCandidates: number }
-export interface QualityFixRow { bookingId: string; when: string; status: string; fixer: string; minutes: number; timeSource: string; originalMaster: string; how: string; client: string; note: string; needsAttention: boolean }
-export interface QualityRedoNote { bookingId: string; when: string; master: string; originalMaster: string; client: string; note: string; recorded: boolean }
+export interface QualityFixRow { bookingId: string; at: string; when: string; status: string; fixer: string; minutes: number; timeSource: string; originalMaster: string; how: string; client: string; note: string; needsAttention: boolean }
+export interface QualityRedoNote { bookingId: string; at: string; when: string; master: string; originalMaster: string; client: string; note: string; recorded: boolean }
+export interface MyQualityItem { when: string; kind: 'FIX' | 'REDO'; client: string; otherMaster: string; minutes: number }
+export interface MyQualityMonth { year: number; month: number; bookings: number; fixes: number; redos: number; fixesPer100: number; items: MyQualityItem[] }
+export interface MyQualityRetention { clientsSeen: number; newToProvider: number; returningToProvider: number; sameDayRebookRate: number | null; cohortSize: number; providerRetention: number | null; cohortMatured: boolean; windowDays: number }
+export interface MyQuality { month: MyQualityMonth; retention: MyQualityRetention | null }
 export interface QualityRedoRow { id: number; originalMaster: string; redoMaster: string; originalDate: string; redoDate: string; amount: number; service: string | null }
 export interface QualityRegister { days: number; summaryDays: number; summary: QualitySummaryRow[]; fixes: QualityFixRow[]; redoNotes: QualityRedoNote[]; redos: QualityRedoRow[] }
 

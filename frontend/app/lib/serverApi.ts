@@ -3,6 +3,7 @@ import 'server-only';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type {
+  MyQuality,
   QualityRegister,
   AbuseBlocksData,
   AppUser,
@@ -220,6 +221,9 @@ export const serverApi = {
 
   getMyDetail: (year: number, month: number) =>
     serverFetch<ProviderDetail>(`/api/settlements/me/detail?year=${year}&month=${month}`),
+
+  getMyQuality: (year: number, month: number) =>
+    serverFetch<MyQuality>(`/api/settlements/me/quality?year=${year}&month=${month}`),
 
   listUsers: () => serverFetch<AppUser[]>(`/api/users`),
   getPermissionsOverview: () => serverFetch<PermissionsOverview>(`/api/users/permissions`),

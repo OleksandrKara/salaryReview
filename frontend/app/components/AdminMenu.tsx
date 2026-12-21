@@ -140,7 +140,7 @@ function linksFor(role: Role, leadsAccess = false): NavSections {
   }
   // PROVIDER
   return {
-    flat: [{ href: '/me', key: 'navMyPay' }, { href: '/my-documents', key: 'navMyDocuments' }, ...(leadsAccess ? [{ href: '/admin/leads', key: 'navLeads' as const }] : []), ...COMMON],
+    flat: [{ href: '/me', key: 'navMyPay' }, { href: '/me/quality', key: 'navMyQuality' }, { href: '/my-documents', key: 'navMyDocuments' }, ...(leadsAccess ? [{ href: '/admin/leads', key: 'navLeads' as const }] : []), ...COMMON],
     groups: [],
   };
 }
