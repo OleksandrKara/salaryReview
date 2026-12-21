@@ -1444,6 +1444,12 @@ export interface MyQualityItem { when: string; kind: 'FIX' | 'REDO'; client: str
 export interface MyQualityMonth { year: number; month: number; bookings: number; fixes: number; redos: number; fixesPer100: number; items: MyQualityItem[] }
 export interface MyQualityRetention { clientsSeen: number; newToProvider: number; returningToProvider: number; sameDayRebookRate: number | null; cohortSize: number; providerRetention: number | null; cohortMatured: boolean; windowDays: number }
 export interface MyQuality { month: MyQualityMonth; retention: MyQualityRetention | null }
+export interface WorkTimeStats { days: number; procedures: number; avgProcedureMin: number | null; avgBookedMin: number | null; speedIndex: number | null; avgPrepMin: number | null; avgCleanupMin: number | null; paidHoursPerDay: number | null; appointmentShare: number | null }
+export interface WorkTimeMonth { year: number; month: number; stats: WorkTimeStats }
+export interface WorkTimeDay { date: string; prepMin: number; cleanupMin: number; paidMin: number; appointmentMin: number; appointments: number }
+export interface MyWorkTime { w2: boolean; year: number; month: number; stats: WorkTimeStats | null; history: WorkTimeMonth[]; days: WorkTimeDay[]; prepTarget: number; cleanupTarget: number }
+export interface WorkTimeProvider { providerId: number; name: string; thisMonth: WorkTimeStats; last45: WorkTimeStats; allTime: WorkTimeStats; months: WorkTimeMonth[] }
+export interface WorkTimeOverview { prepTarget: number; cleanupTarget: number; providers: WorkTimeProvider[] }
 export interface QualityRedoRow { id: number; originalMaster: string; redoMaster: string; originalDate: string; redoDate: string; amount: number; service: string | null }
 export interface QualityRegister { days: number; summaryDays: number; summary: QualitySummaryRow[]; fixes: QualityFixRow[]; redoNotes: QualityRedoNote[]; redos: QualityRedoRow[] }
 

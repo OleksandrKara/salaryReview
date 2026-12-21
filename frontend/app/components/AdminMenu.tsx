@@ -64,6 +64,7 @@ function linksFor(role: Role, leadsAccess = false): NavSections {
             { href: '/admin/owner-customers', key: 'navOwnerComps' },
             { href: '/admin/redos', key: 'mgrRedos' },
             { href: '/admin/quality', key: 'navQuality' },
+        { href: '/admin/work-time', key: 'navWorkTime' },
             { href: '/admin/manual-adjustments', key: 'navManualAdjustments' },
             { href: '/admin/manager-time', key: 'navManagerTime' },
             { href: '/timecards', key: 'tcNavApprove' },
@@ -126,6 +127,7 @@ function linksFor(role: Role, leadsAccess = false): NavSections {
         { href: '/timecards', key: 'tcNavApprove' },
         { href: '/admin/redos', key: 'mgrRedos' },
         { href: '/admin/quality', key: 'navQuality' },
+        { href: '/admin/work-time', key: 'navWorkTime' },
         { href: '/admin/missed-bookings', key: 'missedBookingsTitle' },
         { href: '/admin/manual-adjustments', key: 'navManualAdjustments' },
         { href: '/my-documents', key: 'navMyDocuments' },
@@ -140,7 +142,7 @@ function linksFor(role: Role, leadsAccess = false): NavSections {
   }
   // PROVIDER
   return {
-    flat: [{ href: '/me', key: 'navMyPay' }, { href: '/me/quality', key: 'navMyQuality' }, { href: '/my-documents', key: 'navMyDocuments' }, ...(leadsAccess ? [{ href: '/admin/leads', key: 'navLeads' as const }] : []), ...COMMON],
+    flat: [{ href: '/me', key: 'navMyPay' }, { href: '/me/quality', key: 'navMyQuality' }, { href: '/me/work-time', key: 'navMyWorkTime' }, { href: '/my-documents', key: 'navMyDocuments' }, ...(leadsAccess ? [{ href: '/admin/leads', key: 'navLeads' as const }] : []), ...COMMON],
     groups: [],
   };
 }
