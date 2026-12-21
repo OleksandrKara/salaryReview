@@ -36,14 +36,17 @@ public class WorkTimeService {
     public record Day(LocalDate date, int prepMin, int cleanupMin, int paidMin, int appointmentMin, int appointments) {}
 
     /** One finished manicure or pedicure: checkout minus start, against the booked minutes. */
-    public record Procedure(LocalDate date, String kind, int actualMin, int bookedMin) {}
+    public record Procedure(LocalDate date, String kind, int actualMin, int bookedMin, int addOns) {}
+
+    /** One kind of service in a period: how many, the average real minutes, and the average without any add-ons (design, removal, chrome...). */
+    public record KindStat(String kind, int n, double avgMin, double avgBookedMin, int cleanN, Double cleanAvgMin) {}
 
     public record Stats(int days, int procedures, Double avgProcedureMin, Double avgBookedMin, Double speedIndex, Double avgPrepMin, Double avgCleanupMin,
-                        Double paidHoursPerDay, Double appointmentShare) {}
+                        Double paidHoursPerDay, Double appointmentShare, KindStat manicure, List<KindStat> kinds) {}
 
     public record MonthStats(int year, int month, Stats stats) {}
 
-    public record Mine(boolean w2, int year, int month, Stats stats, List<MonthStats> history, List<Day> days, int prepTarget, int cleanupTarget) {}
+    public record Mine(boolean w2, int year, int month, Stats stats, Stats last12, List<MonthStats> history, List<Day> days, int prepTarget, int cleanupTarget) {}
 
     public record ProviderRow(Long providerId, String name, Stats thisMonth, Stats last45, Stats allTime, List<MonthStats> months) {}
 
@@ -59,18 +62,18 @@ public class WorkTimeService {
 
     public Mine mine(long providerId, int year, int month) {
         boolean w2 = isW2(providerId);
-        if (!w2) return new Mine(false, year, month, null, List.of(), List.of(), PREP_TARGET_MIN, CLEANUP_TARGET_MIN);
-        LocalDate since = YearMonth.of(year, month).minusMonths(5).atDay(1);
+        if (!w2) return new Mine(false, year, month, null, null, List.of(), List.of(), PREP_TARGET_MIN, CLEANUP_TARGET_MIN);
+        LocalDate since = YearMonth.of(year, month).minusMonths(11).atDay(1);
         List<Day> days = loadDays(providerId, since);
         List<Procedure> procs = loadProcedures(providerId, since);
         YearMonth ym = YearMonth.of(year, month);
         List<MonthStats> history = new ArrayList<>();
-        for (int i = 5; i >= 0; i--) {
+        for (int i = 11; i >= 0; i--) {
             YearMonth m = ym.minusMonths(i);
             history.add(new MonthStats(m.getYear(), m.getMonthValue(), stats(days, procs, m.atDay(1), m.plusMonths(1).atDay(1))));
         }
         List<Day> thisMonth = days.stream().filter(d -> YearMonth.from(d.date()).equals(ym)).sorted(Comparator.comparing(Day::date).reversed()).toList();
-        return new Mine(true, year, month, history.get(history.size() - 1).stats(), history, thisMonth, PREP_TARGET_MIN, CLEANUP_TARGET_MIN);
+        return new Mine(true, year, month, history.get(history.size() - 1).stats(), stats(days, procs, since, ym.plusMonths(1).atDay(1)), history, thisMonth, PREP_TARGET_MIN, CLEANUP_TARGET_MIN);
     }
 
     public Overview overview() {
@@ -102,7 +105,10 @@ public class WorkTimeService {
 
     static Stats stats(List<Day> days, List<Procedure> procs, LocalDate from, LocalDate toExclusive) {
         List<Day> d = days.stream().filter(x -> !x.date().isBefore(from) && x.date().isBefore(toExclusive)).toList();
-        List<Procedure> p = procs.stream().filter(x -> !x.date().isBefore(from) && x.date().isBefore(toExclusive)).toList();
+        List<Procedure> inRange = procs.stream().filter(x -> !x.date().isBefore(from) && x.date().isBefore(toExclusive)).toList();
+        List<Procedure> p = inRange.stream().filter(x -> x.kind().equals("MANICURE") || x.kind().equals("PEDICURE")).toList();
+        List<KindStat> kinds = kindStats(inRange);
+        KindStat manicure = kinds.stream().filter(k -> k.kind().equals("MANICURE")).findFirst().orElse(null);
         Double avgProc = p.isEmpty() ? null : round1(p.stream().mapToInt(Procedure::actualMin).average().orElse(0));
         Double avgBooked = p.isEmpty() ? null : round1(p.stream().mapToInt(Procedure::bookedMin).average().orElse(0));
         Double index = p.isEmpty() ? null : round2(p.stream().mapToInt(Procedure::actualMin).sum() / (double) p.stream().mapToInt(Procedure::bookedMin).sum());
@@ -111,7 +117,23 @@ public class WorkTimeService {
         int paid = d.stream().mapToInt(Day::paidMin).sum();
         Double hours = d.isEmpty() ? null : round1(paid / 60.0 / d.size());
         Double share = paid == 0 ? null : round2(Math.min(1.0, d.stream().mapToInt(Day::appointmentMin).sum() / (double) paid));
-        return new Stats(d.size(), p.size(), avgProc, avgBooked, index, prep, cleanup, hours, share);
+        return new Stats(d.size(), p.size(), avgProc, avgBooked, index, prep, cleanup, hours, share, manicure, kinds);
+    }
+
+    static List<KindStat> kindStats(List<Procedure> procs) {
+        Map<String, List<Procedure>> by = new java.util.LinkedHashMap<>();
+        for (String k : KINDS) by.put(k, new ArrayList<>());
+        for (Procedure x : procs) by.computeIfAbsent(x.kind(), k -> new ArrayList<>()).add(x);
+        List<KindStat> out = new ArrayList<>();
+        for (Map.Entry<String, List<Procedure>> e : by.entrySet()) {
+            List<Procedure> l = e.getValue();
+            if (l.isEmpty()) continue;
+            List<Procedure> clean = l.stream().filter(x -> x.addOns() == 0).toList();
+            out.add(new KindStat(e.getKey(), l.size(), round1(l.stream().mapToInt(Procedure::actualMin).average().orElse(0)),
+                    round1(l.stream().mapToInt(Procedure::bookedMin).average().orElse(0)), clean.size(),
+                    clean.isEmpty() ? null : round1(clean.stream().mapToInt(Procedure::actualMin).average().orElse(0))));
+        }
+        return out;
     }
 
     private static double round1(double v) {
@@ -182,8 +204,8 @@ public class WorkTimeService {
         for (int i = 0; i < rows.size(); i++) {
             Row r = rows.get(i);
             if (r.closed() == null || r.members() > 1 || r.dur() <= 0) continue;
-            String kind = classify(r.lines());
-            if (kind == null) continue;
+            Classified cl = classify(r.lines());
+            if (cl == null) continue;
             LocalDate day = r.start().atZone(LA).toLocalDate();
             Instant next = null;
             for (int j = i + 1; j < rows.size(); j++) {
@@ -193,24 +215,54 @@ public class WorkTimeService {
             long mins = Duration.between(r.start(), r.closed()).toMinutes();
             if (next != null && r.closed().isAfter(next.plusSeconds(20 * 60L))) continue;
             if (mins < 25 || mins > 300) continue;
-            out.add(new Procedure(day, kind, (int) mins, r.dur()));
+            out.add(new Procedure(day, cl.kind(), (int) mins, r.dur(), cl.addOns()));
         }
         return out;
     }
 
-    /** "mani" or "pedi" for a plain gel-overlay manicure or pedicure; null for extensions, men's, repairs, express and combined visits. */
-    static String classify(String lines) {
+    /** The kinds shown, most common first. */
+    static final List<String> KINDS = List.of("MANICURE", "PEDICURE", "MANICURE_NO_POLISH", "PEDICURE_NO_POLISH", "EXPRESS", "JAPANESE", "EXTENSION", "MENS_MANICURE", "MENS_PEDICURE");
+
+    record Classified(String kind, int addOns) {}
+
+    private static final String[] ADD_ONS = {"design", "removal", "chrome", "ombre", "polish application", "strengthening", "single nail extension", "repair", "french"};
+
+    /**
+     * The main service of a checkout and how many add-ons came with it, or null when there is no single main service
+     * (two main services, a four-hands visit, only fees and fixes). Add-ons add time, so they are counted, not hidden.
+     */
+    static Classified classify(String lines) {
         if (lines == null || lines.isBlank()) return null;
-        int mani = 0, pedi = 0;
+        String main = null;
+        int addOns = 0;
         for (String n : lines.split(";")) {
-            String low = n.toLowerCase(Locale.ROOT);
-            if (low.contains("men’s") || low.contains("men's")) return null;
-            for (String k : new String[]{"extension", "refill", "4 hand", "repair", "express", "japanese"}) if (low.contains(k)) return null;
-            if (low.contains("manicure") && low.contains("gel-overlay")) mani++;
-            if (low.contains("pedicure") && low.contains("gel-overlay")) pedi++;
+            String low = n.toLowerCase(Locale.ROOT).trim();
+            if (low.isEmpty()) continue;
+            if (low.contains("4 hand")) return null;
+            String kind = mainKind(low);
+            if (kind != null) {
+                if (main != null) return null;
+                main = kind;
+            } else {
+                for (String a : ADD_ONS) if (low.contains(a)) { addOns++; break; }
+            }
         }
-        if (mani + pedi != 1) return null;
-        return mani == 1 ? "mani" : "pedi";
+        return main == null ? null : new Classified(main, addOns);
+    }
+
+    private static String mainKind(String low) {
+        boolean mani = low.contains("manicure"), pedi = low.contains("pedicure");
+        if (low.contains("single nail extension") || low.startsWith("fix") || low.contains("repair")) return null;
+        boolean men = low.contains("men’s") || low.contains("men's");
+        if (men) return mani ? "MENS_MANICURE" : pedi ? "MENS_PEDICURE" : null;
+        if (low.contains("japanese")) return "JAPANESE";
+        if (low.contains("express")) return "EXPRESS";
+        if (low.contains("gel nail extension") || low.contains("refill extension")) return "EXTENSION";
+        if (mani && low.contains("no polish")) return "MANICURE_NO_POLISH";
+        if (pedi && low.contains("no polish")) return "PEDICURE_NO_POLISH";
+        if (mani && (low.contains("gel-overlay") || low.contains("russian"))) return "MANICURE";
+        if (pedi && low.contains("gel-overlay")) return "PEDICURE";
+        return null;
     }
 
     private long businessId() {
