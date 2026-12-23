@@ -174,7 +174,7 @@ public class LeadFollowUpService {
                              List<Sms> sms, String squareNote, List<Payment> payments, List<Form> forms,
                              Place place, Badges badges, List<Reminder> reminders, Journey journey,
                              java.util.Map<String, String> firstTouch, NameInfo nameInfo, Outlook outlook,
-                             List<com.salonreview.email.EmailStore.Email> directEmails) {}
+                             List<com.salonreview.email.EmailStore.Email> directEmails, List<Refund> refunds) {}
 
     /** The one name every screen shows, other names seen for this phone, and whether staff can change it (needs a Square profile). */
     public record NameInfo(String name, List<String> alternates, boolean canRename) {}
@@ -205,6 +205,9 @@ public class LeadFollowUpService {
 
     /** A completed Square payment that is not part of a booked visit day (invoice, deposit, course payment). */
     public record Payment(String id, String at, java.math.BigDecimal amount, java.math.BigDecimal tip, String description) {}
+
+    /** Money Square returned to this person (a refund is its own record in Square, so it is not among the payments). */
+    public record Refund(String id, String at, java.math.BigDecimal amount, String reason, String note) {}
 
     public record UpdateRequest(String status, String callbackAt, Boolean clearCallback, String lostReason,
                                 String lostComment, String source) {}
@@ -526,7 +529,7 @@ public class LeadFollowUpService {
                 sms(lead), squareNote(lead), payments, forms(lead, touches), place(lead), badges(lead),
                 "NEW".equals(lead.status()) || "CONTACTED".equals(lead.status()) ? reminders(lead.id()) : List.of(),
                 journey(lead), firstTouch, nameInfo(lead), outlook(appointments, spend, payments, Instant.now()),
-                new com.salonreview.email.EmailStore(jdbc).forPerson(business.id(), lead.phoneNumber(), emailsOf(lead)));
+                new com.salonreview.email.EmailStore(jdbc).forPerson(business.id(), lead.phoneNumber(), emailsOf(lead)), refunds(lead));
     }
 
     private NameInfo nameInfo(LeadView lead) {
@@ -1031,6 +1034,15 @@ public class LeadFollowUpService {
 
     private static String blankToNull(String v) {
         return v == null || v.isBlank() ? null : v.trim();
+    }
+
+    private List<Refund> refunds(LeadView lead) {
+        List<String> customers = customerIds(lead);
+        if (customers.isEmpty()) return List.of();
+        return jdbc.query("SELECT id, refunded_at, amount_cents, reason, decision FROM square_refund WHERE business_id = ? "
+                        + "AND square_customer_id IN (" + marks(customers.size()) + ") ORDER BY refunded_at DESC LIMIT 50",
+                (rs, i) -> new Refund(String.valueOf(rs.getLong(1)), rs.getTimestamp(2).toInstant().toString(),
+                        java.math.BigDecimal.valueOf(rs.getLong(3), 2), rs.getString(4), rs.getString(5)), args(business.id(), customers));
     }
 
     private List<Payment> payments(LeadView lead) {

@@ -1335,6 +1335,8 @@ const STRINGS = {
   crmBadgeVisitsOf: { EN: 'visits', RU: 'визитов' },
   crmNoVisitsYet: { EN: 'No visits yet', RU: 'Визитов пока нет' },
   crmFormEvent: { EN: 'Form submitted', RU: 'Отправлена форма' },
+  crmRefundEvent: { EN: 'Refund', RU: 'Возврат' },
+  crmRefundDeposit: { EN: 'deposit returned', RU: 'возврат депозита' },
   crmPaymentEvent: { EN: 'Payment received', RU: 'Оплата получена' },
   crmPaid: { EN: 'Paid', RU: 'Оплачено' },
   crmWith: { EN: 'with', RU: 'мастер' },

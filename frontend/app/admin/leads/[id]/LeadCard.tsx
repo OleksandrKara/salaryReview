@@ -287,6 +287,10 @@ export default function LeadCard({ initial, language = null, stopFunnel = null, 
       key: `p${p.id}`, at: p.at, kind: 'square', badge: 'Square', label: t(language, 'crmPaymentEvent'),
       text: [money(p.amount), p.tip > 0 ? `+ ${money(p.tip)} ${t(language, 'crmTips')}` : null, p.description].filter(Boolean).join(' · '),
     })),
+    ...(data.refunds ?? []).map((r): Item => ({
+      key: `r${r.id}`, at: r.at, kind: 'square', badge: 'Square', label: t(language, 'crmRefundEvent'), tone: 'bad',
+      text: [`-${money(r.amount)}`, r.reason, r.note === 'DEPOSIT_RETURN' ? t(language, 'crmRefundDeposit') : null].filter(Boolean).join(' · '),
+    })),
     ...funnelList.flatMap((f) => [
       ...f.steps.filter((s) => s.at && s.state !== 'PENDING' && s.state !== 'NOT_SENT').flatMap((s): Item[] => {
         const at = s.at as string;
