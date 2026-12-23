@@ -2877,7 +2877,8 @@ export interface LeadOrigin {
   browser: string | null; ip: string | null; location: string | null; service: string | null;
 }
 export interface LeadEvent { id: number; type: string; text: string | null; createdBy: string | null; createdAt: string }
-export interface LeadDetail { lead: Lead; touches: LeadTouch[]; events: LeadEvent[]; origins: LeadOrigin[]; appointments: LeadAppointment[]; spend: LeadSpend; emails: LeadEmail[]; sms: LeadSms[]; squareNote: string | null; payments: LeadPayment[]; forms: LeadForm[]; place: LeadPlace | null; badges: LeadBadges | null; reminders: LeadReminder[]; journey: LeadJourney | null; firstTouch?: Record<string, string> | null; nameInfo?: LeadNameInfo | null; outlook?: LeadOutlook | null; directEmails?: LeadDirectEmail[] }
+export interface LeadRefund { id: string; at: string; amount: number; reason: string | null; note: string | null }
+export interface LeadDetail { refunds?: LeadRefund[]; lead: Lead; touches: LeadTouch[]; events: LeadEvent[]; origins: LeadOrigin[]; appointments: LeadAppointment[]; spend: LeadSpend; emails: LeadEmail[]; sms: LeadSms[]; squareNote: string | null; payments: LeadPayment[]; forms: LeadForm[]; place: LeadPlace | null; badges: LeadBadges | null; reminders: LeadReminder[]; journey: LeadJourney | null; firstTouch?: Record<string, string> | null; nameInfo?: LeadNameInfo | null; outlook?: LeadOutlook | null; directEmails?: LeadDirectEmail[] }
 export interface LeadNameInfo { name: string | null; alternates: string[]; canRename: boolean }
 export interface LeadReminder { id: number; dueAt: string; note: string | null; origin: string; createdBy: string | null; fired: boolean }
 export interface LeadPlace { countryCode: string; country: string | null; city: string | null; region: string | null; flag: string; scope: 'LOCAL' | 'OUT_OF_STATE' | 'INTERNATIONAL' | null }
