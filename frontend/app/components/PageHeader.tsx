@@ -1,6 +1,7 @@
 import { serverApi } from '../lib/serverApi';
 import AdminMenu from './AdminMenu';
 import DocTitle from './DocTitle';
+import HolidayDecor from './HolidayDecor';
 import type { Language, MeBusinessOption, Role } from '../lib/types';
 
 // The shared page header: a consistent title row with the navigation menu, on every authenticated
@@ -65,6 +66,7 @@ export default async function PageHeader({
   return (
     <div className="mb-6 flex items-center gap-3">
       <DocTitle title={businessName ? `${title} - ${businessName}` : title} />
+      {r !== 'ADS_MANAGER' && <HolidayDecor language={l ?? null} />}
       {/* AdminMenu is fixed to the viewport corner, not this row — the right padding here just
           keeps a long title from running underneath it on narrow screens. */}
       <h1 className="min-w-0 pr-44 text-xl max-[359px]:text-base max-[359px]:[overflow-wrap:anywhere] sm:pr-32 font-semibold sm:text-2xl">
