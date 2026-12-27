@@ -123,3 +123,36 @@
 .wmde-markdown th,
 .wmde-markdown td { border: 1px solid var(--line); padding: 0.35em 0.55em; text-align: left; }
 .wmde-markdown th { background: var(--paper-2); font-weight: 600; }
+
+/* New Year decoration for the owner and managers (see HolidayDecor). Decoration only: it never takes a click,
+   stays under dialogs and the menu, and is switched off for people who prefer less motion. */
+.holiday-decor { position: fixed; inset: 0; pointer-events: none; z-index: 20; overflow: hidden; }
+.holiday-lights { position: absolute; top: 0; left: 0; right: 0; height: 20px; background-repeat: repeat-x; background-size: 64px 20px; }
+.holiday-lights-a { animation: holiday-twinkle 3.2s ease-in-out infinite alternate; }
+.holiday-lights-b { animation: holiday-twinkle 3.2s ease-in-out infinite alternate-reverse; }
+.holiday-flake {
+  position: absolute; top: -12px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ffffff 0%, #eaf2fb 60%, #cfdcec 100%);
+  box-shadow: 0 0 0 0.5px rgba(150, 170, 200, 0.55), 0 0 3px rgba(255, 255, 255, 0.9);
+  opacity: 0.85; animation: holiday-fall linear infinite;
+}
+.holiday-tree { position: absolute; left: 14px; bottom: 58px; opacity: 0.95; display: none; }
+@media (min-width: 640px) { .holiday-tree { display: block; } }
+.holiday-toggle {
+  position: fixed; left: 14px; bottom: 14px; z-index: 21; width: 40px; height: 40px; border-radius: 9999px;
+  border: 1px solid rgba(120, 140, 170, 0.35); background: rgba(255, 255, 255, 0.92); color: #4a78a8; font-size: 18px; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+.holiday-toggle:hover { background: #ffffff; }
+.holiday-toggle:focus-visible { outline: 2px solid #4a78a8; outline-offset: 2px; }
+@keyframes holiday-fall {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(var(--dx, 0px), 105vh, 0); }
+}
+@keyframes holiday-twinkle { from { opacity: 1; } to { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) {
+  .holiday-flake { display: none; }
+  .holiday-lights-a, .holiday-lights-b { animation: none; }
+  .holiday-lights-b { opacity: 0; }
+}
+@media print { .holiday-decor, .holiday-toggle { display: none !important; } }
