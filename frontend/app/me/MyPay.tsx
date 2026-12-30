@@ -347,7 +347,7 @@ function WaiverBlock({ lang, w, reload }: { lang: Language; w: Waiver; reload: (
 }
 
 // Meal/rest findings and their premiums are for the manager only: showing a payout for skipped breaks would discourage taking them.
-const HIDDEN_FROM_WORKER = ['MEAL_MISSING', 'MEAL_PREMIUM_OWED', 'MEAL_WAIVED', 'SECOND_MEAL_MISSING', 'REST_MISSING', 'REST_PREMIUM_OWED'];
+const HIDDEN_FROM_WORKER = ['MEAL_MISSING', 'MEAL_PREMIUM_OWED', 'MEAL_WAIVED', 'SECOND_MEAL_MISSING', 'REST_MISSING', 'REST_PREMIUM_OWED', 'TIME_OUTSIDE_APPOINTMENTS'];
 
 export default function MyPay({ language, year, month }: { language: Language; year: number; month: number }) {
   setTcLanguage(language);

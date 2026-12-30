@@ -52,7 +52,8 @@ public final class TimecardTypes {
         SEVENTH_DAY(Severity.ALERT),
         REPORTING_TIME_REVIEW(Severity.WARNING),
         SPLIT_SHIFT_PREMIUM_OWED(Severity.ALERT),
-        SPLIT_SHIFT_NOT_OWED(Severity.INFO);
+        SPLIT_SHIFT_NOT_OWED(Severity.INFO),
+        TIME_OUTSIDE_APPOINTMENTS(Severity.WARNING);
 
         private final Severity severity;
 

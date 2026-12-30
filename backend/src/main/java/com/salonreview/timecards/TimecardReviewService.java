@@ -816,8 +816,10 @@ public class TimecardReviewService {
     }
 
     private void audit(Long businessId, long reviewId, String actor, String action, String before, String after) {
-        jdbc.update("INSERT INTO timecard_audit (business_id, review_id, actor, action, before_json, after_json) "
-                + "VALUES (?, ?, ?, ?, ?, ?)", businessId, reviewId, actor, action, before, after);
+        RequestOrigin.Origin origin = RequestOrigin.current();
+        jdbc.update("INSERT INTO timecard_audit (business_id, review_id, actor, action, before_json, after_json, actor_ip, actor_user_agent) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", businessId, reviewId, actor, action, before, after,
+                origin.ip(), origin.userAgent());
     }
 
     static LocalDate parseDate(String s) {

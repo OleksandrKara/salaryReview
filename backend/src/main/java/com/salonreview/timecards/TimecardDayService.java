@@ -159,6 +159,14 @@ public class TimecardDayService {
                 analysis = policy.analyzeDay(new DayInput(date, cards, mealWaiver, restNotProvided,
                         covered + analysis.restsRequired() - analysis.restsEvidenced(), ack, covered), r);
             }
+            var outside = OutsideAppointments.check(date, cards, appts);
+            if (outside.isPresent()) {
+                List<Finding> withOutside = new ArrayList<>(analysis.findings());
+                withOutside.add(outside.get());
+                analysis = new DayAnalysis(analysis.date(), analysis.paidMinutes(), analysis.unpaidGapMinutes(),
+                        analysis.restsRequired(), analysis.restsEvidenced(), analysis.mealPremium(), analysis.restPremium(),
+                        analysis.splitShiftCandidate(), withOutside);
+            }
         }
 
         boolean changed = false;
@@ -351,7 +359,7 @@ public class TimecardDayService {
 
     private static final java.util.Set<FindingCode> ATTENTION_CODES = java.util.EnumSet.of(FindingCode.MEAL_MISSING,
             FindingCode.MEAL_PREMIUM_OWED, FindingCode.SECOND_MEAL_MISSING, FindingCode.REST_MISSING,
-            FindingCode.REST_PREMIUM_OWED);
+            FindingCode.REST_PREMIUM_OWED, FindingCode.TIME_OUTSIDE_APPOINTMENTS);
 
     static int mealsRequired(long paid, boolean waiver) {
         int n = paid > RULES.secondMealRequiredAfterMinutes() ? 2 : paid > RULES.mealRequiredAfterMinutes() ? 1 : 0;

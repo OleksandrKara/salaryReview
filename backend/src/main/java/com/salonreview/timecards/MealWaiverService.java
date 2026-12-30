@@ -167,9 +167,10 @@ public class MealWaiverService {
                     + "WHERE id = ? AND business_id = ?", ids.get(0), businessId);
             String detail = "{\"premiumBeforeCents\":" + a.premiumBeforeCents() + ",\"premiumAfterCents\":"
                     + a.premiumAfterCents() + "}";
-            jdbc.update("INSERT INTO timecard_audit (business_id, review_id, actor, action, before_json, after_json) "
-                    + "VALUES (?, ?, ?, ?, ?, ?)", businessId, ids.get(0), actor, action,
-                    "{\"status\":\"" + a.status() + "\"}", detail);
+            RequestOrigin.Origin origin = RequestOrigin.current();
+            jdbc.update("INSERT INTO timecard_audit (business_id, review_id, actor, action, before_json, after_json, actor_ip, actor_user_agent) "
+                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", businessId, ids.get(0), actor, action,
+                    "{\"status\":\"" + a.status() + "\"}", detail, origin.ip(), origin.userAgent());
         }
         return list;
     }
