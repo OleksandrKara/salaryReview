@@ -561,6 +561,7 @@ const STRINGS = {
   tcAttnSECOND_MEAL_MISSING: { EN: 'No second meal', RU: 'Нет второго обеда' },
   tcAttnREST_MISSING: { EN: 'Rest break missed', RU: 'Отдых пропущен' },
   tcAttnREST_PREMIUM_OWED: { EN: 'Rest premium owed', RU: 'Положена доплата за отдых' },
+  tcAttnTIME_OUTSIDE_APPOINTMENTS: { EN: 'Time outside appointments', RU: 'Время вне записей' },
   tcAttnWORKER_NO_MEAL: { EN: 'Employee: no meal', RU: 'Сотрудница: обеда не было' },
   tcAttnWORKER_NO_REST: { EN: 'Employee: no rest', RU: 'Сотрудница: отдыха не было' },
   tcWorkerSaid: { EN: 'Employee said', RU: 'Сотрудница написала' },
