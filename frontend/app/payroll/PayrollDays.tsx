@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Language } from '../lib/types';
 import { t } from '../lib/i18n';
 import { DayLine, ProviderSummary, Summary, hhmm, hrs, tcFetch, usd, setTcLanguage } from '../lib/timecards';
+import PiecePaySection from './PiecePaySection';
 
 function shiftHalf(y: number, m: number, h: number, delta: number) {
   let idx = y * 24 + (m - 1) * 2 + (h - 1) + delta;
@@ -229,6 +230,7 @@ function PeriodSection({ y, m, h, lang, owner, defaultOpen }: { y: number; m: nu
           {data && !consistent && <div className="rounded border border-red-300 bg-red-50 p-2 text-sm text-red-800">{t(lang, 'pbSumMismatch')}</div>}
           {data && data.providers.length === 0 && <p className="text-sm text-zinc-500">{t(lang, 'tcNoW2')}</p>}
           {data?.providers.map((p) => <ProviderCard key={p.providerId} p={p} lang={lang} owner={owner} />)}
+          <PiecePaySection y={y} m={m} h={h} lang={lang} />
           {data && (
             <a href={`/api/timecards/payroll/summary.csv?${q}`} className="inline-flex min-h-[44px] items-center rounded border border-zinc-300 bg-white px-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900">{t(lang, 'tcCsv')}</a>
           )}

@@ -5,6 +5,7 @@ import type { Language } from '../../../lib/types';
 import { t } from '../../../lib/i18n';
 import { type Approver, type ProviderSetup, type WaiverRow, tcFetch } from '../../../lib/timecards';
 import WaiverPanel, { WaiverBanner } from './WaiverPanel';
+import PayTermsPanel from './PayTermsPanel';
 
 function ProviderCard({ p, candidates, lang, onSaved, waiver, onWaiverChanged }: { p: ProviderSetup; candidates: Approver[]; lang: Language; onSaved: (p: ProviderSetup) => void; waiver?: WaiverRow; onWaiverChanged: () => void }) {
   const [workerType, setWorkerType] = useState(p.workerType);
@@ -61,6 +62,7 @@ function ProviderCard({ p, candidates, lang, onSaved, waiver, onWaiverChanged }:
           <select className={field} value={workerType} onChange={(e) => setWorkerType(e.target.value as 'W2' | 'W2_COMMISSION' | '1099')}>
             <option value="1099">1099 (commission)</option>
             <option value="W2">W2 (hourly)</option>
+            <option value="W2_COMMISSION">{t(lang, 'tcTypeCommission')}</option>
           </select>
         </label>
         <label className="flex flex-col gap-1 text-sm">{t(lang, 'tcRate')}
@@ -99,7 +101,8 @@ function ProviderCard({ p, candidates, lang, onSaved, waiver, onWaiverChanged }:
           ))}
         </div>
       </fieldset>
-      {p.workerType === 'W2' && waiver && <WaiverPanel row={waiver} lang={lang} onChanged={onWaiverChanged} />}
+      {p.workerType === 'W2_COMMISSION' && <PayTermsPanel providerId={p.providerId} defaultDowntimeCents={p.hourlyRateCents} lang={lang} />}
+      {(p.workerType === 'W2' || p.workerType === 'W2_COMMISSION') && waiver && <WaiverPanel row={waiver} lang={lang} onChanged={onWaiverChanged} />}
       <div className="mt-3 flex items-center gap-3">
         <button disabled={busy} onClick={save} className="rounded bg-zinc-900 px-3 py-1.5 text-sm text-white disabled:opacity-50">{t(lang, 'tcSave')}</button>
         {msg && <span className="text-sm text-zinc-600">{msg}</span>}
@@ -122,7 +125,7 @@ export default function TimecardSetup({ language }: { language: Language }) {
   return (
     <div>
       {err && <div className="text-sm text-red-700">{err}</div>}
-      <WaiverBanner rows={waivers.filter((w) => rows?.some((r) => r.providerId === w.providerId && r.workerType === 'W2'))} lang={language} />
+      <WaiverBanner rows={waivers.filter((w) => rows?.some((r) => r.providerId === w.providerId && (r.workerType === 'W2' || r.workerType === 'W2_COMMISSION')))} lang={language} />
       <ul className="flex flex-col gap-3">
         {rows?.map((p) => (
           <ProviderCard key={`${p.providerId}-${p.workerType}-${p.hourlyRateCents}`} p={p} candidates={candidates} lang={language}

@@ -39,6 +39,20 @@ public class PayTermsService {
         return rows.stream().findFirst();
     }
 
+    /** The newest row for the person, including one that starts in the future (what the settings page shows). */
+    public Optional<Stored> latest(Long businessId, Long providerId) {
+        List<Stored> rows = jdbc.query("""
+                SELECT percent, downtime_rate_cents, bonus_threshold, bonus_cents, guarantee_percent, revenue_basis,
+                       effective_from, effective_to
+                FROM provider_pay_terms WHERE business_id = ? AND provider_id = ?
+                ORDER BY effective_from DESC LIMIT 1""",
+                (rs, i) -> new Stored(new Terms(rs.getBigDecimal(1), rs.getInt(2), rs.getInt(3), rs.getInt(4),
+                        minimumWageCents(rs.getDate(7).toLocalDate()), rs.getBigDecimal(5)), rs.getString(6),
+                        rs.getDate(7).toLocalDate(), rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate()),
+                businessId, providerId);
+        return rows.stream().findFirst();
+    }
+
     /** City minimum wage in cents in force on the date (the latest row that started on or before it). */
     public int minimumWageCents(LocalDate date) {
         List<Integer> r = jdbc.queryForList("SELECT cents FROM minimum_wage_rate WHERE effective_from <= ? "
