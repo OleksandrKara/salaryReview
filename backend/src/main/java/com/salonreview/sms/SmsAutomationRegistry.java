@@ -65,6 +65,15 @@ public final class SmsAutomationRegistry {
     }
 
     private static final Map<String, AutomationMeta> META = Map.ofEntries(
+            Map.entry("closed_today_autoreply", AutomationMeta.sms(
+                    "closed_today_autoreply",
+                    "Closed today: reply to every incoming text",
+                    "Anyone who texts us on the closed day (January 1, 2027) gets one short reply saying we are "
+                            + "closed and back online from 8 AM the next morning. One reply per number, never a second "
+                            + "or third, never to a blocked or opted-out number. It stops by itself at 8 AM Pacific on "
+                            + "January 2, 2027, and can be switched off here at any time.",
+                    List.of("closed_today_autoreply"), false, true, false
+            )),
             Map.entry("first_contact_autoreply", AutomationMeta.sms(
                     "first_contact_autoreply",
                     "Instant reply to the stock website text",

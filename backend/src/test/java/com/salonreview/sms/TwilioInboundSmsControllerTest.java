@@ -109,7 +109,8 @@ class TwilioInboundSmsControllerTest {
         TwilioInboundSmsController controller = new TwilioInboundSmsController(
                 properties, messageLogService, replyFlowRepository, replyService, telegramService, contactsService,
                 blockedNumberRepository, mediaService, reactionService, businesses, twilioConfigs,
-                currentBusinessContext, websiteLeadService, leadIntake, autoReplyService);
+                currentBusinessContext, websiteLeadService, leadIntake, autoReplyService,
+                mock(ClosedTodayAutoReplyService.class));
         mvc = MockMvcBuilders.standaloneSetup(controller).build();
     }
 

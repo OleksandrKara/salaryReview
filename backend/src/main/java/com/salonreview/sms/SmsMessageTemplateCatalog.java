@@ -52,6 +52,14 @@ public final class SmsMessageTemplateCatalog {
             // First-contact auto-reply (owner 2026-11-22): answers the stock website text when sent
             // untouched. Plain ASCII, no emoji, so each is 2 segments at most; no promise of a
             // reply time. Signed Jane (owner 2026-11-22: she answers most first-contact texts). One key per business because the wording differs, not one variable.
+            // Closed for one day (owner 2026-01-01): every incoming text gets this once. Plain ASCII, no emoji, one segment.
+            Map.entry("closed_today_autoreply", new TemplateDefault(
+                    "closed_today_autoreply", "closed_today_autoreply", SmsMessageClass.TRANSACTIONAL,
+                    "Closed today: one reply to every incoming text",
+                    List.of("Hi! Sorry, we are closed today. We will be back online tomorrow from 8 AM and will be happy to "
+                            + "help with anything you need. - AK.LUX.NAILS"),
+                    List.of()
+            )),
             Map.entry("first_contact_autoreply_nails", new TemplateDefault(
                     "first_contact_autoreply_nails", "first_contact_autoreply", SmsMessageClass.TRANSACTIONAL,
                     "Nails: answer to the stock website text",

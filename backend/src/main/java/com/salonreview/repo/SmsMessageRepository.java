@@ -18,6 +18,9 @@ public interface SmsMessageRepository extends JpaRepository<SmsMessage, Long> {
     boolean existsByBusinessIdAndPhoneNumberAndDirectionAndStatus(
             Long businessId, String phoneNumber, String direction, String status);
 
+    boolean existsByBusinessIdAndPhoneNumberAndDirectionAndAutomationKeyAndStatusAndCreatedAtAfter(
+            Long businessId, String phoneNumber, String direction, String automationKey, String status, Instant after);
+
     boolean existsByBusinessIdAndPhoneNumberAndDirectionAndStatusAndBodyAndCreatedAtAfter(
             Long businessId, String phoneNumber, String direction, String status, String body, Instant after);
 

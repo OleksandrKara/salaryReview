@@ -69,6 +69,7 @@ public class TwilioInboundSmsController {
     private final SmsWebsiteLeadService websiteLeadService;
     private final LeadIntakeService leadIntake;
     private final FirstContactAutoReplyService autoReplyService;
+    private final ClosedTodayAutoReplyService closedTodayAutoReplyService;
 
     /** Carrier-supplied sender location, kept on the lead touch. */
     private static String smsPayload(Map<String, String> params, boolean tapMatched) {
@@ -94,7 +95,8 @@ public class TwilioInboundSmsController {
                                        TwilioSmsConfigRepository twilioConfigs, CurrentBusinessContext currentBusinessContext,
                                        SmsWebsiteLeadService websiteLeadService,
                                        LeadIntakeService leadIntake,
-                                       FirstContactAutoReplyService autoReplyService) {
+                                       FirstContactAutoReplyService autoReplyService,
+                                       ClosedTodayAutoReplyService closedTodayAutoReplyService) {
         this.properties = properties;
         this.messageLogService = messageLogService;
         this.replyFlowRepository = replyFlowRepository;
@@ -110,6 +112,7 @@ public class TwilioInboundSmsController {
         this.websiteLeadService = websiteLeadService;
         this.leadIntake = leadIntake;
         this.autoReplyService = autoReplyService;
+        this.closedTodayAutoReplyService = closedTodayAutoReplyService;
     }
 
     @PostMapping(value = "/api/public/sms/inbound", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
@@ -248,7 +251,10 @@ public class TwilioInboundSmsController {
         // texted: an instant reply asks which service and when (see FirstContactAutoReplyService,
         // switchable on the automations page). After the staff alert so a failure here costs nothing.
         if (!isOptOut && pending.isEmpty() && !blockedNumberRepository.existsById(normalizedFrom)) {
-            autoReplyService.maybeReply(businessId, from, body);
+            // Closed day: one "we are closed" reply per number, and then the website stock reply stays quiet.
+            if (!closedTodayAutoReplyService.maybeReply(businessId, from)) {
+                autoReplyService.maybeReply(businessId, from, body);
+            }
         }
 
         // A STOP-style reply isn't a satisfaction-rating reply — the block above already stops
