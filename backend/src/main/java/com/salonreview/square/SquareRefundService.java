@@ -164,6 +164,7 @@ public class SquareRefundService {
             String workerType = jdbc.queryForObject("SELECT worker_type FROM providers WHERE id = ?", String.class, providerId);
             String providerName = jdbc.queryForObject("SELECT display_name FROM providers WHERE id = ?", String.class, providerId).split(" ")[0];
             if ("W2".equals(workerType)) return new Effect("W2_HOURLY", "Pay not changed: " + providerName + " is paid by the hour.");
+            if ("W2_COMMISSION".equals(workerType)) return new Effect("W2_PIECE", "Pay not changed here: " + providerName + " is paid a percentage through payroll, and the refund is taken into account in that calculation.");
             long tipBack = r.paymentTip() != null && r.paymentTotal() != null && r.paymentTip() > 0 && r.amountCents() >= r.paymentTotal() ? r.paymentTip() : 0;
             long service = r.amountCents() - tipBack;
             LocalDate date = r.at().atZone(LA).toLocalDate();

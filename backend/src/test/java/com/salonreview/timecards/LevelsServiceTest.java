@@ -99,4 +99,21 @@ class LevelsServiceTest {
         });
         assertThat(rejected.get()).isTrue();
     }
+
+    @Test
+    @DisplayName("a W2 master paid a percentage is leveled like an hourly one, and the database knows the type")
+    void percentageMasterHasALevelToo() {
+        long b = businesses.saveAndFlush(Business.builder().name("LC").shortCode("lc-" + UUID.randomUUID()).timezone("America/Los_Angeles").active(true).build()).getId();
+        long hourly = jdbc.queryForObject("INSERT INTO providers (name, display_name, business_id, worker_type) VALUES ('H', 'H Hourly', ?, 'W2') RETURNING id", Long.class, b);
+        long piece = jdbc.queryForObject("INSERT INTO providers (name, display_name, business_id, worker_type) VALUES ('C', 'C Percent', ?, 'W2_COMMISSION') RETURNING id", Long.class, b);
+        jdbc.update("INSERT INTO providers (name, display_name, business_id, worker_type) VALUES ('X', 'X Contractor', ?, '1099')", b);
+        ctx.runAs(b, () -> {
+            service.setLevel(piece, 3, "owner");
+            assertThat(service.growth(piece).level()).isEqualTo(3);
+            assertThat(service.overview()).hasSize(2);
+            assertThat(service.overview()).extracting(LevelsService.Growth::providerId).containsExactlyInAnyOrder(hourly, piece);
+        });
+        org.junit.jupiter.api.Assertions.assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                () -> jdbc.update("INSERT INTO providers (name, display_name, business_id, worker_type) VALUES ('Z', 'Z Bad', ?, 'W3')", b));
+    }
 }
