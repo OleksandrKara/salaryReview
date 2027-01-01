@@ -189,3 +189,27 @@ export type WaiverRow = {
 };
 export type WaiverAffectedDay = { date: string; status: string; premiumBeforeCents: number; premiumAfterCents: number; changeCents: number; returnedToReview: boolean };
 export type WaiverPreview = { providerId: number; name: string; from: string; effect: string; days: WaiverAffectedDay[]; totalChangeCents: number; returnedToReviewCount: number; applied: boolean };
+
+export type PayTerms = {
+  set: boolean;
+  percent: number | null;
+  downtimeRateCents: number | null;
+  bonusThreshold: number | null;
+  bonusCents: number | null;
+  guaranteePercent: number | null;
+  revenueBasis: 'GROSS' | 'NET';
+  effectiveFrom: string | null;
+  minimumWageCents: number;
+};
+export type PieceDay = { date: string; workedMinutes: number; revenueCents: number; pieceCents: number; downtimeCents: number; restCents: number; overtimeCents: number; totalCents: number };
+export type PieceEngine = {
+  pieceCents: number; downtimeCents: number; restCents: number; overtimeCents: number; bonusCents: number;
+  minimumTopUpCents: number; guaranteeTopUpCents: number; totalCents: number; revenueCents: number; workedMinutes: number; days: PieceDay[];
+};
+export type PieceProviderPay = {
+  providerId: number; name: string; from: string; to: string; hasTerms: boolean; percentBasisPoints: number;
+  revenueBasis: string | null; engine: PieceEngine | null; mealPremiumCents: number; restPremiumCents: number;
+  wagesCents: number; tipsCents: number; totalCents: number; unapprovedDays: number; openFindings: number;
+  adjustmentsCount: number; warnings: string[];
+};
+export type PieceSummary = { from: string; to: string; complete: boolean; providers: PieceProviderPay[] };
