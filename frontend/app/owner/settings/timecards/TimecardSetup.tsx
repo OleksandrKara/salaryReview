@@ -58,7 +58,7 @@ function ProviderCard({ p, candidates, lang, onSaved, waiver, onWaiverChanged }:
       <div className="mb-3 font-medium">{p.name}{!p.active && <span className="text-zinc-500"> (inactive)</span>}</div>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm">{t(lang, 'tcWorkerType')}
-          <select className={field} value={workerType} onChange={(e) => setWorkerType(e.target.value as 'W2' | '1099')}>
+          <select className={field} value={workerType} onChange={(e) => setWorkerType(e.target.value as 'W2' | 'W2_COMMISSION' | '1099')}>
             <option value="1099">1099 (commission)</option>
             <option value="W2">W2 (hourly)</option>
           </select>

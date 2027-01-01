@@ -48,7 +48,7 @@ export type ProviderSetup = {
   providerId: number;
   name: string;
   active: boolean;
-  workerType: 'W2' | '1099';
+  workerType: 'W2' | 'W2_COMMISSION' | '1099';
   showCommissionComparisonToProvider: boolean;
   hourlyRateCents: number | null;
   rateEffectiveFrom: string | null;

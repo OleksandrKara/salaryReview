@@ -130,7 +130,7 @@ public class LevelsService {
 
     public List<Growth> overview() {
         List<Growth> out = new ArrayList<>();
-        for (Map<String, Object> p : jdbc.queryForList("SELECT id FROM providers WHERE business_id = ? AND worker_type = 'W2' ORDER BY display_name", businessContext.id())) {
+        for (Map<String, Object> p : jdbc.queryForList("SELECT id FROM providers WHERE business_id = ? AND worker_type IN ('W2', 'W2_COMMISSION') ORDER BY display_name", businessContext.id())) {
             out.add(growth(((Number) p.get("id")).longValue()));
         }
         return out;
@@ -138,7 +138,7 @@ public class LevelsService {
 
     public void setLevel(long providerId, Integer level, String by) {
         long businessId = businessContext.id();
-        Integer ok = jdbc.queryForObject("SELECT count(*) FROM providers WHERE id = ? AND business_id = ? AND worker_type = 'W2'", Integer.class, providerId, businessId);
+        Integer ok = jdbc.queryForObject("SELECT count(*) FROM providers WHERE id = ? AND business_id = ? AND worker_type IN ('W2', 'W2_COMMISSION')", Integer.class, providerId, businessId);
         if (ok == null || ok == 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "only hourly (W2) masters have levels");
         if (level == null) {
             jdbc.update("DELETE FROM provider_level WHERE business_id = ? AND provider_id = ?", businessId, providerId);

@@ -94,10 +94,10 @@ public class TimecardAdminService {
                 Integer.class, providerId, activeSquareMembers(businessId).toArray(new String[0]));
         if (activeInSquare == null || activeInSquare == 0) throw TimecardReviewService.bad("This person is not active in Square");
         if (req.workerType() != null) {
-            if (!req.workerType().equals("W2") && !req.workerType().equals("1099")) {
-                throw TimecardReviewService.bad("workerType must be W2 or 1099");
+            if (!WorkerTypes.isValid(req.workerType())) {
+                throw TimecardReviewService.bad("workerType must be W2, W2_COMMISSION or 1099");
             }
-            if (req.workerType().equals("W2")) {
+            if (WorkerTypes.tracksTime(req.workerType())) {
                 ProviderSetup cur = get(businessId, providerId);
                 Integer rate = req.hourlyRateCents() != null ? req.hourlyRateCents() : cur.hourlyRateCents();
                 if (rate == null) throw TimecardReviewService.bad("Set an hourly rate before switching to W2");

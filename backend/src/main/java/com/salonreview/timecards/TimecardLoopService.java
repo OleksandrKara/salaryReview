@@ -58,7 +58,7 @@ public class TimecardLoopService {
     @Scheduled(cron = "0 5 8-20 * * *", zone = "America/Los_Angeles")
     @SchedulerLock(name = "TimecardLoopService_tick", lockAtLeastFor = "PT30S", lockAtMostFor = "PT10M")
     public void tick() {
-        List<Long> businesses = jdbc.queryForList("SELECT DISTINCT business_id FROM providers WHERE worker_type = 'W2' AND active",
+        List<Long> businesses = jdbc.queryForList("SELECT DISTINCT business_id FROM providers WHERE worker_type IN ('W2', 'W2_COMMISSION') AND active",
                 Long.class);
         for (Long b : businesses) {
             try {
@@ -75,7 +75,7 @@ public class TimecardLoopService {
         List<Worker> workers = jdbc.query("""
                 SELECT p.id, p.display_name, e.mobile_phone, e.sms_enabled FROM providers p
                 JOIN provider_employment e ON e.business_id = p.business_id AND e.provider_id = p.id AND e.effective_to IS NULL
-                WHERE p.business_id = ? AND p.worker_type = 'W2' AND p.active AND e.alerts_enabled""",
+                WHERE p.business_id = ? AND p.worker_type IN ('W2', 'W2_COMMISSION') AND p.active AND e.alerts_enabled""",
                 (rs, i) -> new Worker(rs.getLong(1), rs.getString(2).split(" ")[0], rs.getString(3), rs.getBoolean(4)),
                 businessId);
         for (Worker w : workers) {

@@ -78,7 +78,7 @@ public class WorkTimeService {
         YearMonth now = YearMonth.from(today);
         LocalDate since = now.minusMonths(MAX_MONTHS - 1).atDay(1);
         List<ProviderRow> rows = new ArrayList<>();
-        List<Map<String, Object>> w2 = jdbc.queryForList("SELECT id, display_name FROM providers WHERE business_id = ? AND worker_type = 'W2' ORDER BY display_name", businessId);
+        List<Map<String, Object>> w2 = jdbc.queryForList("SELECT id, display_name FROM providers WHERE business_id = ? AND worker_type IN ('W2', 'W2_COMMISSION') ORDER BY display_name", businessId);
         for (Map<String, Object> p : w2) {
             long id = ((Number) p.get("id")).longValue();
             List<Day> days = loadDays(id, since);
@@ -108,7 +108,7 @@ public class WorkTimeService {
     }
 
     private boolean isW2(long providerId) {
-        Integer n = jdbc.queryForObject("SELECT count(*) FROM providers WHERE id = ? AND business_id = ? AND worker_type = 'W2'", Integer.class, providerId, businessContext.id());
+        Integer n = jdbc.queryForObject("SELECT count(*) FROM providers WHERE id = ? AND business_id = ? AND worker_type IN ('W2', 'W2_COMMISSION')", Integer.class, providerId, businessContext.id());
         return n != null && n > 0;
     }
 

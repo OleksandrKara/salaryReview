@@ -806,7 +806,7 @@ public class TimecardReviewService {
         List<String> t = jdbc.queryForList("SELECT worker_type FROM providers WHERE id = ? AND business_id = ?",
                 String.class, providerId, businessId);
         if (t.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Provider not found");
-        if (!"W2".equals(t.get(0))) throw bad("This provider is not a W2 employee");
+        if (!WorkerTypes.tracksTime(t.get(0))) throw bad("This provider is not a W2 employee");
     }
 
     long ensureReview(Long businessId, Long providerId, LocalDate date, String mode) {

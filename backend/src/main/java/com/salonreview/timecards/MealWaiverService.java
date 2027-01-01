@@ -47,7 +47,7 @@ public class MealWaiverService {
     public List<WaiverRow> overview(Long businessId) {
         return jdbc.query("SELECT id, display_name, worker_type FROM providers WHERE business_id = ? AND active "
                         + "ORDER BY display_name",
-                (rs, i) -> row(businessId, rs.getLong(1), rs.getString(2), "W2".equals(rs.getString(3))), businessId);
+                (rs, i) -> row(businessId, rs.getLong(1), rs.getString(2), WorkerTypes.tracksTime(rs.getString(3))), businessId);
     }
 
     private WaiverRow row(Long businessId, Long providerId, String name, boolean w2) {
@@ -191,7 +191,7 @@ public class MealWaiverService {
     private void requireW2(Long businessId, Long providerId) {
         List<String> t = jdbc.queryForList("SELECT worker_type FROM providers WHERE id = ? AND business_id = ?",
                 String.class, providerId, businessId);
-        if (t.isEmpty() || !"W2".equals(t.get(0))) throw bad("Only W2 employees can have a meal waiver");
+        if (t.isEmpty() || !WorkerTypes.tracksTime(t.get(0))) throw bad("Only W2 employees can have a meal waiver");
     }
 
     private static LocalDate date(String s, String label) {

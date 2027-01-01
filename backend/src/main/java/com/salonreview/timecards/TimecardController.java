@@ -143,7 +143,7 @@ public class TimecardController {
         Long b = business.id();
         boolean withApproved = "all".equals(scope);
         boolean owner = me.getRole().name().equals("OWNER");
-        List<Long> ids = jdbc.queryForList("SELECT id FROM providers WHERE business_id = ? AND worker_type = 'W2' AND active "
+        List<Long> ids = jdbc.queryForList("SELECT id FROM providers WHERE business_id = ? AND worker_type IN ('W2', 'W2_COMMISSION') AND active "
                 + "ORDER BY display_name", Long.class, b);
         LocalDate today = LocalDate.now(TimecardDayService.RULES.zone());
         List<DayView> out = new ArrayList<>();
@@ -164,7 +164,7 @@ public class TimecardController {
     public List<Pattern> patterns(@AuthenticationPrincipal AppUserPrincipal me) {
         Long b = business.id();
         List<Map<String, Object>> rows = jdbc.queryForList("SELECT id, display_name FROM providers WHERE business_id = ? "
-                + "AND worker_type = 'W2' AND active ORDER BY display_name", b);
+                + "AND worker_type IN ('W2', 'W2_COMMISSION') AND active ORDER BY display_name", b);
         LocalDate today = LocalDate.now(TimecardDayService.RULES.zone());
         List<Pattern> out = new ArrayList<>();
         for (Map<String, Object> r : rows) {
@@ -253,7 +253,7 @@ public class TimecardController {
     public Profile profile(@AuthenticationPrincipal AppUserPrincipal me) {
         Long pid = providerId(me);
         ProviderSetup s = admin.get(business.id(), pid);
-        return new Profile("W2".equals(s.workerType()), s.name(), reviews.waiver(business.id(), pid).signed());
+        return new Profile(WorkerTypes.tracksTime(s.workerType()), s.name(), reviews.waiver(business.id(), pid).signed());
     }
 
     @GetMapping("/me/days")
@@ -339,7 +339,7 @@ public class TimecardController {
 
     private Long w2Provider(AppUserPrincipal me) {
         Long pid = providerId(me);
-        if (!"W2".equals(admin.get(business.id(), pid).workerType())) {
+        if (!WorkerTypes.tracksTime(admin.get(business.id(), pid).workerType())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Time tracking is not enabled for this account");
         }
         return pid;

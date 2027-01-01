@@ -41,7 +41,7 @@ public class TimecardSyncService {
     @SchedulerLock(name = "TimecardSyncService_nightly", lockAtLeastFor = "PT30S", lockAtMostFor = "PT15M")
     public void nightly() {
         List<Long> businesses = jdbc.queryForList(
-                "SELECT DISTINCT business_id FROM providers WHERE worker_type = 'W2' AND active", Long.class);
+                "SELECT DISTINCT business_id FROM providers WHERE worker_type IN ('W2', 'W2_COMMISSION') AND active", Long.class);
         for (Long businessId : businesses) {
             try {
                 int n = sync(businessId);
