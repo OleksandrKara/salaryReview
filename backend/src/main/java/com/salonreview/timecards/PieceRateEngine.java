@@ -36,7 +36,7 @@ public final class PieceRateEngine {
                       long revenueCents) {}
 
     public record DayLine(LocalDate date, long workedMinutes, long revenueCents, int pieceCents, int downtimeCents,
-                          int restCents, int overtimeCents, int totalCents) {}
+                          int restCents, int overtimeCents, int totalCents, int regularRateCents) {}
 
     public record Result(int pieceCents, int downtimeCents, int restCents, int overtimeCents, int bonusCents,
                          int minimumTopUpCents, int guaranteeTopUpCents, int totalCents, long revenueCents,
@@ -107,7 +107,8 @@ public final class PieceRateEngine {
                 int oc = (int) Math.round(otC);
                 piece += pc; downtime += dc; rest += rc; overtime += oc;
                 revenue += d.revenueCents();
-                lines.add(new DayLine(d.date(), d.workedMinutes(), d.revenueCents(), pc, dc, rc, oc, pc + dc + rc + oc));
+                lines.add(new DayLine(d.date(), d.workedMinutes(), d.revenueCents(), pc, dc, rc, oc, pc + dc + rc + oc,
+                        (int) Math.round(regularRate)));
             }
             // The minimum wage top-up belongs to the days of the week that are in this period, by worked time.
             long weekInPeriod = week.stream().filter(Day::inPeriod).mapToLong(Day::workedMinutes).sum();
