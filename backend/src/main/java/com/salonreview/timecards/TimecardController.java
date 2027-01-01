@@ -47,10 +47,11 @@ public class TimecardController {
     private final PayPeriodSummaryService summaries;
     private final JdbcTemplate jdbc;
     private final MealWaiverService waiverService;
+    private final PieceRatePayService pieceRate;
 
     public TimecardController(CurrentBusinessContext business, TimecardDayService days, TimecardReviewService reviews,
                               TimecardAdminService admin, PayPeriodSummaryService summaries, JdbcTemplate jdbc,
-                              MealWaiverService waiverService) {
+                              MealWaiverService waiverService, PieceRatePayService pieceRate) {
         this.business = business;
         this.days = days;
         this.reviews = reviews;
@@ -58,6 +59,7 @@ public class TimecardController {
         this.summaries = summaries;
         this.jdbc = jdbc;
         this.waiverService = waiverService;
+        this.pieceRate = pieceRate;
     }
 
     // ---- owner setup ----
@@ -124,6 +126,21 @@ public class TimecardController {
     }
 
     // ---- approver (owner + manager) ----
+
+    /** Pay of the employees paid a percentage of revenue, half-month view. Separate from the hourly payroll summary. */
+    @GetMapping("/payroll/piece-summary")
+    public PieceRatePayService.Summary pieceSummary(@RequestParam int year, @RequestParam int month, @RequestParam int half) {
+        return pieceRate.summary(business.id(), year, month, checkHalf(half));
+    }
+
+    @GetMapping("/payroll/piece-summary.csv")
+    public ResponseEntity<byte[]> pieceSummaryCsv(@RequestParam int year, @RequestParam int month, @RequestParam int half) {
+        PieceRatePayService.Summary s = pieceRate.summary(business.id(), year, month, checkHalf(half));
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"payroll-percent-" + s.from() + "_" + s.to() + ".csv\"")
+                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                .body(pieceRate.csv(s).getBytes(StandardCharsets.UTF_8));
+    }
 
     @GetMapping("/payroll/summary.csv")
     public ResponseEntity<byte[]> payrollCsv(@RequestParam int year, @RequestParam int month, @RequestParam int half) {
