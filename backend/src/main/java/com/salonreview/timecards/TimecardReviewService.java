@@ -142,6 +142,7 @@ public class TimecardReviewService {
         }
         String confirmedJson = null;
         String answersJson = null;
+        boolean restAttested = false;
         if (!questions.isEmpty() && !(manualShift && answers.isEmpty())) {
             List<AnswerDto> kept = new ArrayList<>();
             List<TimecardBreak> asked = new ArrayList<>();
@@ -154,16 +155,20 @@ public class TimecardReviewService {
             }
             Instant lo = cards.stream().map(x -> x.span().start()).min(Comparator.naturalOrder()).orElseThrow();
             Instant hi = cards.stream().map(x -> x.span().end()).max(Comparator.naturalOrder()).orElseThrow();
-            List<TimecardBreak> all = new ArrayList<>();
+            List<TimecardBreak> seen = new ArrayList<>();
             for (DayTimecard card : cards) {
                 for (TimecardBreak b : card.breaks()) {
                     String k = b.kind() == BreakKind.UNPAID ? "MEAL" : "REST";
                     // Pauses seen in the times are facts and stay, whatever was asked about the rest of the day.
-                    if (usesBlocks || !askedKinds.contains(k)) all.add(b);
+                    if (usesBlocks || !askedKinds.contains(k)) seen.add(b);
                 }
             }
-            all.addAll(asked);
+            // What the worker declared wins over an overlapping pause seen in the times (a longer lunch than the calendar gap).
+            List<TimecardBreak> all = BreakMerge.apply(seen, asked);
             validateBreaks(all, lo, hi);
+            List<AnswerDto> restAnswers = kept.stream().filter(x -> "REST".equals(x.kind())).toList();
+            restAttested = !restAnswers.isEmpty() && restAnswers.stream().allMatch(x -> "YES".equals(x.answer()))
+                    && restAnswers.stream().anyMatch(x -> x.start() == null);
             confirmedJson = TimecardDayService.confirmedBreaksJson(all);
             answersJson = TimecardDayService.answersJson(kept);
             cards = TimecardDayService.applyConfirmed(cards, confirmedJson);
@@ -182,7 +187,7 @@ public class TimecardReviewService {
         if (waiver && paid > TimecardDayService.RULES.mealWaiverMaxMinutes()) {
             throw bad("A meal waiver is only allowed on days up to 6 hours");
         }
-        boolean rests = !usesBlocks && Boolean.TRUE.equals(req.restsTaken());
+        boolean rests = (!usesBlocks && Boolean.TRUE.equals(req.restsTaken())) || restAttested;
         long id = ensureReview(businessId, providerId, date, mode);
         String before = snapshot(id);
         jdbc.update("UPDATE timecard_review SET mode = ?, status = 'WORKER_CONFIRMED', proposed_json = ?, meal_waiver = ?, "
@@ -335,7 +340,11 @@ public class TimecardReviewService {
         String answer = a.answer() == null ? "" : a.answer();
         switch (answer) {
             case "YES" -> {
-                if (q.assumedStart() == null) throw bad("There is no proposed break to confirm");
+                if (q.assumedStart() == null) {
+                    // A rest needs no time of day: "I took it" stands as the record. A meal always needs its time.
+                    if (kind == BreakKind.PAID_REST) return new AnswerDto(q.kind(), q.index(), "YES", null, null, null);
+                    throw bad("There is no proposed break to confirm");
+                }
                 out.add(new TimecardBreak(new TimeSpan(Instant.parse(q.assumedStart()), Instant.parse(q.assumedEnd())), kind));
                 return new AnswerDto(q.kind(), q.index(), "YES", q.assumedStart(), q.assumedEnd(), null);
             }

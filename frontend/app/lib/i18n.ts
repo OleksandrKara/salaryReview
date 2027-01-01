@@ -446,6 +446,7 @@ const STRINGS = {
   tcBqRest: { EN: 'Requires rest break (10 min)', RU: 'Requires rest break (10 min)' },
   tcBqAssumed: { EN: 'We think', RU: 'Мы предполагаем' },
   tcBqNoneAssumed: { EN: 'Nothing recorded', RU: 'Ничего не записано' },
+  tcBqRestGroup: { EN: 'Rest breaks (10 min each)', RU: 'Отдых по 10 минут' },
   tcBqYes: { EN: 'Yes', RU: 'Да' },
   tcBqNo: { EN: 'No', RU: 'Нет' },
   tcBqDiff: { EN: 'Different', RU: 'Было иначе' },
